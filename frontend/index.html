@@ -35,6 +35,7 @@
     <script defer src="/assets/vendor/lottie_light.min.js"></script>
 
     <link rel="stylesheet" href="/assets/app.css?v=1">
+    <link rel="stylesheet" href="/assets/transcript-qa.css?v=1">
 
 <link rel="stylesheet" href="/assets/audio-player.css?v=3">
 <link rel="stylesheet" href="/assets/prescription.css?v=1">
@@ -122,7 +123,12 @@
             </div>
             <p class="template-hint" id="templateHint">Summary, decisions, tasks and a mind map for each model, side by side.</p>
         </section>
-
+        <div id="browserCompatibilityNotice" hidden>
+    <h3>Firefox – Recording Compatibility Notice</h3>
+    <p>You can record offline meetings and upload existing audio recordings in Vidatha using Firefox.</p>
+    <p>Live online meeting recording is currently not supported in Firefox.</p>
+    <p>For live online meeting recording, please use Google Chrome or Microsoft Edge.</p>
+</div>
         <div class="controls">
 
             <button
@@ -237,6 +243,48 @@
             </div>
 
         </div>
+
+
+        <section class="qa-panel" aria-labelledby="qaTitle">
+
+            <div class="qa-panel-header">
+                <div>
+                    <h3 id="qaTitle">Ask this transcript</h3>
+                    <p>Ask questions about the completed transcript. Answers are grounded only in its content.</p>
+                </div>
+            </div>
+
+            <label for="qaQuestionInput">Your question</label>
+            <textarea
+                id="qaQuestionInput"
+                rows="3"
+                maxlength="2000"
+                placeholder="For example: What decisions were made?"
+                disabled
+            ></textarea>
+
+            <div class="qa-controls">
+                <button id="qaAskBtn" class="btn-primary" type="button" disabled>Ask</button>
+                <button id="qaRecordBtn" class="btn-secondary" type="button" disabled>Record question</button>
+                <button id="qaStopBtn" class="btn-secondary" type="button" disabled>Stop</button>
+            </div>
+
+            <p id="qaStatus" class="qa-hint" aria-live="polite">
+                Transcript Q&amp;A will be available after a complete transcript is received.
+            </p>
+
+            <div id="qaResult" class="qa-result" hidden>
+                <div class="qa-answer-block">
+                    <h4>Answer</h4>
+                    <p id="qaAnswer"></p>
+                </div>
+                <div class="qa-evidence-block">
+                    <h4>Supporting transcript excerpts</h4>
+                    <ul id="qaEvidence"></ul>
+                </div>
+            </div>
+
+        </section>
 
 
         <div class="intelligence-actions">
@@ -478,7 +526,7 @@
 </div>
 
 
- <script src="/assets/app.js?v=2"></script>
+ <script src="/assets/app.js?v=3"></script>
 
 
 <script src="/assets/app-theme-history.js?v=1"></script>

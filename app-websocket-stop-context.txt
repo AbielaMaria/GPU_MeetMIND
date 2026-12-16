@@ -1,0 +1,1373 @@
+﻿
+> frontend\assets\app.js:1:let websocket = null;
+  frontend\assets\app.js:2:
+  frontend\assets\app.js:3:let recordingPcmChunks = [];
+  frontend\assets\app.js:4:
+  frontend\assets\app.js:5:let recordingAudioMode = "microphone";
+  frontend\assets\app.js:6:
+  frontend\assets\app.js:7:let connectionLost = false;
+  frontend\assets\app.js:8:
+> frontend\assets\app.js:9:let reconnectTimer = null;
+  frontend\assets\app.js:10:
+> frontend\assets\app.js:11:let reconnectAttempts = 0;
+  frontend\assets\app.js:12:
+> frontend\assets\app.js:13:let reconnecting = false;
+  frontend\assets\app.js:14:
+> frontend\assets\app.js:15:let replayingRecording = false;
+  frontend\assets\app.js:16:
+  frontend\assets\app.js:17:let stopRequested = false;
+  frontend\assets\app.js:18:
+  frontend\assets\app.js:19:let intentionalSocketClose = false;
+  frontend\assets\app.js:20:
+  frontend\assets\app.js:21:let audioContext = null;
+  frontend\assets\app.js:22:
+  frontend\assets\app.js:23:let microphoneStream = null;
+  frontend\assets\app.js:24:
+  frontend\assets\app.js:25:let meetTabStream = null;
+  frontend\assets\app.js:26:
+  frontend\assets\app.js:27:let sourceNode = null;
+  frontend\assets\app.js:229:const qaEvidence = document.getElementById("qaEvidence");
+  frontend\assets\app.js:230:
+  frontend\assets\app.js:231:let transcriptQaEnabled = false;
+  frontend\assets\app.js:232:let qaBusy = false;
+  frontend\assets\app.js:233:let qaRequestEpoch = 0;
+  frontend\assets\app.js:234:let qaVoiceEpoch = 0;
+  frontend\assets\app.js:235:let qaRecorder = null;
+  frontend\assets\app.js:236:let qaMicrophoneStream = null;
+> frontend\assets\app.js:237:let qaAudioChunks = [];
+  frontend\assets\app.js:238:
+  frontend\assets\app.js:239:
+  frontend\assets\app.js:240:/*
+  frontend\assets\app.js:241: * BROWSER DETECTION AND RECORDING COMPATIBILITY
+  frontend\assets\app.js:242: *
+  frontend\assets\app.js:243: * Firefox cannot capture meeting-tab audio through getDisplayMedia(),
+  frontend\assets\app.js:244: * so live online meeting capture is blocked there. Microphone
+  frontend\assets\app.js:245: * (offline) recording and audio-file upload are unaffected.
+  frontend\assets\app.js:246: * Names are prefixed with "vidatha" to avoid clashing with globals
+  frontend\assets\app.js:247: * declared in other scripts on the page.
+  frontend\assets\app.js:248: */
+  frontend\assets\app.js:249:function vidathaDetectBrowser() {
+  frontend\assets\app.js:601:            true
+  frontend\assets\app.js:602:        );
+  frontend\assets\app.js:603:    }
+  frontend\assets\app.js:604:
+  frontend\assets\app.js:605:    return buffer;
+  frontend\assets\app.js:606:}
+  frontend\assets\app.js:607:
+  frontend\assets\app.js:608:
+> frontend\assets\app.js:609:function getWebSocketUrl() {
+  frontend\assets\app.js:610:
+  frontend\assets\app.js:611:    const protocol =
+  frontend\assets\app.js:612:        window.location.protocol ===
+  frontend\assets\app.js:613:        "https:"
+  frontend\assets\app.js:614:            ? "wss"
+  frontend\assets\app.js:615:            : "ws";
+  frontend\assets\app.js:616:
+  frontend\assets\app.js:617:    const host =
+  frontend\assets\app.js:618:        window.location.host;
+  frontend\assets\app.js:619:
+  frontend\assets\app.js:620:    return `${protocol}://${host}/ws/meeting`;
+  frontend\assets\app.js:621:}
+  frontend\assets\app.js:622:
+  frontend\assets\app.js:623:
+> frontend\assets\app.js:624:function createWebSocketConnection() {
+  frontend\assets\app.js:625:
+  frontend\assets\app.js:626:    return new Promise(
+  frontend\assets\app.js:627:        (
+  frontend\assets\app.js:628:            resolve,
+  frontend\assets\app.js:629:            reject
+  frontend\assets\app.js:630:        ) => {
+  frontend\assets\app.js:631:
+  frontend\assets\app.js:632:            const socket =
+> frontend\assets\app.js:633:                new WebSocket(
+> frontend\assets\app.js:634:                    getWebSocketUrl()
+  frontend\assets\app.js:635:                );
+  frontend\assets\app.js:636:
+  frontend\assets\app.js:637:            socket.binaryType =
+  frontend\assets\app.js:638:                "arraybuffer";
+  frontend\assets\app.js:639:
+> frontend\assets\app.js:640:            websocket = socket;
+  frontend\assets\app.js:641:
+  frontend\assets\app.js:642:            let settled =
+  frontend\assets\app.js:643:                false;
+  frontend\assets\app.js:644:
+  frontend\assets\app.js:645:            socket.onopen =
+  frontend\assets\app.js:646:                () => {
+  frontend\assets\app.js:647:
+  frontend\assets\app.js:648:                    if (
+  frontend\assets\app.js:649:                        settled
+  frontend\assets\app.js:650:                    ) {
+  frontend\assets\app.js:651:
+  frontend\assets\app.js:652:                        return;
+  frontend\assets\app.js:660:
+  frontend\assets\app.js:661:                    connectionEl.textContent =
+  frontend\assets\app.js:662:                        "Connected";
+  frontend\assets\app.js:663:
+  frontend\assets\app.js:664:                    statusDot.style.background =
+  frontend\assets\app.js:665:                        "#22c55e";
+  frontend\assets\app.js:666:
+  frontend\assets\app.js:667:                    log(
+> frontend\assets\app.js:668:                        reconnecting
+> frontend\assets\app.js:669:                            ? "WebSocket reconnected."
+> frontend\assets\app.js:670:                            : "WebSocket connected."
+  frontend\assets\app.js:671:                    );
+  frontend\assets\app.js:672:
+  frontend\assets\app.js:673:                    resolve();
+  frontend\assets\app.js:674:                };
+  frontend\assets\app.js:675:
+  frontend\assets\app.js:676:            socket.onmessage =
+  frontend\assets\app.js:677:                handleServerMessage;
+  frontend\assets\app.js:678:
+> frontend\assets\app.js:679:            socket.onerror =
+  frontend\assets\app.js:680:                () => {
+  frontend\assets\app.js:681:
+  frontend\assets\app.js:682:                    if (
+  frontend\assets\app.js:683:                        !settled
+  frontend\assets\app.js:684:                    ) {
+  frontend\assets\app.js:685:
+  frontend\assets\app.js:686:                        settled =
+  frontend\assets\app.js:687:                            true;
+  frontend\assets\app.js:688:
+  frontend\assets\app.js:689:                        reject(
+  frontend\assets\app.js:690:                            new Error(
+> frontend\assets\app.js:691:                                "WebSocket connection failed."
+  frontend\assets\app.js:692:                            )
+  frontend\assets\app.js:693:                        );
+  frontend\assets\app.js:694:                    }
+  frontend\assets\app.js:695:                };
+  frontend\assets\app.js:696:
+> frontend\assets\app.js:697:            socket.onclose =
+  frontend\assets\app.js:698:                (event) => {
+  frontend\assets\app.js:699:
+  frontend\assets\app.js:700:                    connectionEl.textContent =
+  frontend\assets\app.js:701:                        "Disconnected";
+  frontend\assets\app.js:702:
+  frontend\assets\app.js:703:                    statusDot.style.background =
+  frontend\assets\app.js:704:                        "#dc2626";
+  frontend\assets\app.js:705:
+  frontend\assets\app.js:706:                    log(
+> frontend\assets\app.js:707:                        `WebSocket closed. Code=${event.code}, Reason=${event.reason || "(none)"}, Clean=${event.wasClean}`
+  frontend\assets\app.js:708:                    );
+  frontend\assets\app.js:709:
+  frontend\assets\app.js:710:                    connectionLost =
+  frontend\assets\app.js:711:                        true;
+  frontend\assets\app.js:712:
+  frontend\assets\app.js:713:                    if (
+  frontend\assets\app.js:714:                        isRecording
+  frontend\assets\app.js:715:                        ||
+  frontend\assets\app.js:716:                        stopRequested
+  frontend\assets\app.js:717:                    ) {
+  frontend\assets\app.js:718:
+  frontend\assets\app.js:719:                        if (
+  frontend\assets\app.js:720:                            isRecording
+  frontend\assets\app.js:721:                        ) {
+  frontend\assets\app.js:722:
+  frontend\assets\app.js:723:                            setStatus(
+> frontend\assets\app.js:724:                                "Internet connection lost. Recording continues locally. Reconnecting..."
+  frontend\assets\app.js:725:                            );
+  frontend\assets\app.js:726:
+  frontend\assets\app.js:727:                            log(
+> frontend\assets\app.js:728:                                "WebSocket lost. Audio is being retained locally while reconnecting."
+  frontend\assets\app.js:729:                            );
+  frontend\assets\app.js:730:                        }
+  frontend\assets\app.js:731:
+> frontend\assets\app.js:732:                        scheduleWebSocketReconnect();
+  frontend\assets\app.js:733:
+  frontend\assets\app.js:734:                        return;
+  frontend\assets\app.js:735:                    }
+  frontend\assets\app.js:736:
+  frontend\assets\app.js:737:                    if (
+  frontend\assets\app.js:738:                        !isRecording
+  frontend\assets\app.js:739:                        &&
+  frontend\assets\app.js:740:                        !transcript
+  frontend\assets\app.js:741:                        &&
+  frontend\assets\app.js:742:                        transcriptEl.querySelector(
+  frontend\assets\app.js:743:                            ".wave-loader"
+  frontend\assets\app.js:744:                        )
+  frontend\assets\app.js:749:                        );
+  frontend\assets\app.js:750:                    }
+  frontend\assets\app.js:751:                };
+  frontend\assets\app.js:752:        }
+  frontend\assets\app.js:753:    );
+  frontend\assets\app.js:754:}
+  frontend\assets\app.js:755:
+  frontend\assets\app.js:756:
+> frontend\assets\app.js:757:async function replayRecordingToWebSocket() {
+  frontend\assets\app.js:758:
+  frontend\assets\app.js:759:    if (
+> frontend\assets\app.js:760:        !websocket
+  frontend\assets\app.js:761:        ||
+> frontend\assets\app.js:762:        websocket.readyState !==
+> frontend\assets\app.js:763:            WebSocket.OPEN
+  frontend\assets\app.js:764:    ) {
+  frontend\assets\app.js:765:
+  frontend\assets\app.js:766:        throw new Error(
+> frontend\assets\app.js:767:            "WebSocket is not open for recording recovery."
+  frontend\assets\app.js:768:        );
+  frontend\assets\app.js:769:    }
+  frontend\assets\app.js:770:
+> frontend\assets\app.js:771:    replayingRecording =
+  frontend\assets\app.js:772:        true;
+  frontend\assets\app.js:773:
+  frontend\assets\app.js:774:    try {
+  frontend\assets\app.js:775:
+> frontend\assets\app.js:776:        websocket.send(
+  frontend\assets\app.js:777:            JSON.stringify({
+  frontend\assets\app.js:778:                command: "start",
+  frontend\assets\app.js:779:                template:
+  frontend\assets\app.js:780:                    activeTemplate(),
+  frontend\assets\app.js:781:                audio_mode:
+  frontend\assets\app.js:782:                    recordingAudioMode,
+  frontend\assets\app.js:783:                audio_sources:
+  frontend\assets\app.js:784:                    recordingAudioMode ===
+  frontend\assets\app.js:785:                        "microphone_and_meet_tab"
+  frontend\assets\app.js:786:                        ? [
+  frontend\assets\app.js:787:                            "microphone",
+  frontend\assets\app.js:788:                            "google_meet_tab"
+  frontend\assets\app.js:789:                        ]
+  frontend\assets\app.js:790:                        : [
+  frontend\assets\app.js:791:                            "microphone"
+  frontend\assets\app.js:792:                        ]
+  frontend\assets\app.js:793:            })
+  frontend\assets\app.js:794:        );
+  frontend\assets\app.js:795:
+  frontend\assets\app.js:796:        log(
+> frontend\assets\app.js:797:            `Reconnected WebSocket. Replaying ${recordingPcmChunks.length} buffered PCM chunks...`
+  frontend\assets\app.js:798:        );
+  frontend\assets\app.js:799:
+  frontend\assets\app.js:800:        for (
+  frontend\assets\app.js:801:            let i = 0;
+  frontend\assets\app.js:802:            i < recordingPcmChunks.length;
+  frontend\assets\app.js:803:            i++
+  frontend\assets\app.js:804:        ) {
+  frontend\assets\app.js:805:
+  frontend\assets\app.js:806:            if (
+> frontend\assets\app.js:807:                !websocket
+  frontend\assets\app.js:808:                ||
+> frontend\assets\app.js:809:                websocket.readyState !==
+> frontend\assets\app.js:810:                    WebSocket.OPEN
+  frontend\assets\app.js:811:            ) {
+  frontend\assets\app.js:812:
+  frontend\assets\app.js:813:                throw new Error(
+> frontend\assets\app.js:814:                    "WebSocket closed while replaying buffered audio."
+  frontend\assets\app.js:815:                );
+  frontend\assets\app.js:816:            }
+  frontend\assets\app.js:817:
+> frontend\assets\app.js:818:            websocket.send(
+  frontend\assets\app.js:819:                recordingPcmChunks[i]
+  frontend\assets\app.js:820:            );
+  frontend\assets\app.js:821:
+  frontend\assets\app.js:822:            if (
+> frontend\assets\app.js:823:                websocket.bufferedAmount >
+  frontend\assets\app.js:824:                1024 * 1024
+  frontend\assets\app.js:825:            ) {
+  frontend\assets\app.js:826:
+> frontend\assets\app.js:827:                await waitForWebSocketDrain();
+  frontend\assets\app.js:828:            }
+  frontend\assets\app.js:829:        }
+  frontend\assets\app.js:830:
+  frontend\assets\app.js:831:        const tailStart =
+  frontend\assets\app.js:832:            recordingPcmChunks.length;
+  frontend\assets\app.js:833:
+  frontend\assets\app.js:834:        await new Promise(
+  frontend\assets\app.js:835:            resolve =>
+  frontend\assets\app.js:836:                setTimeout(resolve, 0)
+  frontend\assets\app.js:837:        );
+  frontend\assets\app.js:838:
+  frontend\assets\app.js:839:        let sentCount =
+  frontend\assets\app.js:843:            );
+  frontend\assets\app.js:844:
+  frontend\assets\app.js:845:        while (
+  frontend\assets\app.js:846:            sentCount <
+  frontend\assets\app.js:847:            recordingPcmChunks.length
+  frontend\assets\app.js:848:        ) {
+  frontend\assets\app.js:849:
+  frontend\assets\app.js:850:            if (
+> frontend\assets\app.js:851:                !websocket
+  frontend\assets\app.js:852:                ||
+> frontend\assets\app.js:853:                websocket.readyState !==
+> frontend\assets\app.js:854:                    WebSocket.OPEN
+  frontend\assets\app.js:855:            ) {
+  frontend\assets\app.js:856:
+  frontend\assets\app.js:857:                throw new Error(
+> frontend\assets\app.js:858:                    "WebSocket closed while sending recovered audio."
+  frontend\assets\app.js:859:                );
+  frontend\assets\app.js:860:            }
+  frontend\assets\app.js:861:
+> frontend\assets\app.js:862:            websocket.send(
+  frontend\assets\app.js:863:                recordingPcmChunks[sentCount]
+  frontend\assets\app.js:864:            );
+  frontend\assets\app.js:865:
+  frontend\assets\app.js:866:            sentCount++;
+  frontend\assets\app.js:867:
+  frontend\assets\app.js:868:            if (
+> frontend\assets\app.js:869:                websocket.bufferedAmount >
+  frontend\assets\app.js:870:                1024 * 1024
+  frontend\assets\app.js:871:            ) {
+  frontend\assets\app.js:872:
+> frontend\assets\app.js:873:                await waitForWebSocketDrain();
+  frontend\assets\app.js:874:            }
+  frontend\assets\app.js:875:        }
+  frontend\assets\app.js:876:
+  frontend\assets\app.js:877:        log(
+> frontend\assets\app.js:878:            "Buffered recording replay complete. Live audio can continue."
+  frontend\assets\app.js:879:        );
+  frontend\assets\app.js:880:
+  frontend\assets\app.js:881:    } finally {
+  frontend\assets\app.js:882:
+> frontend\assets\app.js:883:        replayingRecording =
+  frontend\assets\app.js:884:            false;
+  frontend\assets\app.js:885:    }
+  frontend\assets\app.js:886:}
+  frontend\assets\app.js:887:
+  frontend\assets\app.js:888:
+> frontend\assets\app.js:889:function waitForWebSocketDrain() {
+  frontend\assets\app.js:890:
+  frontend\assets\app.js:891:    return new Promise(
+  frontend\assets\app.js:892:        resolve => {
+  frontend\assets\app.js:893:
+  frontend\assets\app.js:894:            const check =
+  frontend\assets\app.js:895:                () => {
+  frontend\assets\app.js:896:
+  frontend\assets\app.js:897:                    if (
+> frontend\assets\app.js:898:                        !websocket
+  frontend\assets\app.js:899:                        ||
+> frontend\assets\app.js:900:                        websocket.readyState !==
+> frontend\assets\app.js:901:                            WebSocket.OPEN
+  frontend\assets\app.js:902:                        ||
+> frontend\assets\app.js:903:                        websocket.bufferedAmount <=
+  frontend\assets\app.js:904:                            256 * 1024
+  frontend\assets\app.js:905:                    ) {
+  frontend\assets\app.js:906:
+  frontend\assets\app.js:907:                        resolve();
+  frontend\assets\app.js:908:                        return;
+  frontend\assets\app.js:909:                    }
+  frontend\assets\app.js:910:
+  frontend\assets\app.js:911:                    setTimeout(
+  frontend\assets\app.js:912:                        check,
+  frontend\assets\app.js:913:                        10
+  frontend\assets\app.js:914:                    );
+  frontend\assets\app.js:915:                };
+  frontend\assets\app.js:916:
+  frontend\assets\app.js:917:            check();
+  frontend\assets\app.js:918:        }
+  frontend\assets\app.js:919:    );
+  frontend\assets\app.js:920:}
+  frontend\assets\app.js:921:
+  frontend\assets\app.js:922:
+> frontend\assets\app.js:923:function scheduleWebSocketReconnect() {
+  frontend\assets\app.js:924:
+  frontend\assets\app.js:925:    if (
+> frontend\assets\app.js:926:        reconnectTimer
+  frontend\assets\app.js:927:        ||
+> frontend\assets\app.js:928:        reconnecting
+  frontend\assets\app.js:929:    ) {
+  frontend\assets\app.js:930:
+  frontend\assets\app.js:931:        return;
+  frontend\assets\app.js:932:    }
+  frontend\assets\app.js:933:
+  frontend\assets\app.js:934:    if (
+  frontend\assets\app.js:935:        !isRecording
+  frontend\assets\app.js:936:        &&
+  frontend\assets\app.js:937:        !stopRequested
+  frontend\assets\app.js:938:    ) {
+  frontend\assets\app.js:939:
+  frontend\assets\app.js:940:        return;
+  frontend\assets\app.js:941:    }
+  frontend\assets\app.js:942:
+  frontend\assets\app.js:943:    const delay =
+  frontend\assets\app.js:944:        Math.min(
+  frontend\assets\app.js:945:            1000 *
+  frontend\assets\app.js:946:                Math.pow(
+  frontend\assets\app.js:947:                    2,
+> frontend\assets\app.js:948:                    reconnectAttempts
+  frontend\assets\app.js:949:                ),
+  frontend\assets\app.js:950:            10000
+  frontend\assets\app.js:951:        );
+  frontend\assets\app.js:952:
+> frontend\assets\app.js:953:    reconnectAttempts++;
+  frontend\assets\app.js:954:
+  frontend\assets\app.js:955:    log(
+> frontend\assets\app.js:956:        `WebSocket reconnect attempt ${reconnectAttempts} in ${Math.round(delay / 1000)}s...`
+  frontend\assets\app.js:957:    );
+  frontend\assets\app.js:958:
+> frontend\assets\app.js:959:    reconnectTimer =
+  frontend\assets\app.js:960:        setTimeout(
+  frontend\assets\app.js:961:            async () => {
+  frontend\assets\app.js:962:
+> frontend\assets\app.js:963:                reconnectTimer =
+  frontend\assets\app.js:964:                    null;
+  frontend\assets\app.js:965:
+> frontend\assets\app.js:966:                await reconnectWebSocket();
+  frontend\assets\app.js:967:            },
+  frontend\assets\app.js:968:            delay
+  frontend\assets\app.js:969:        );
+  frontend\assets\app.js:970:}
+  frontend\assets\app.js:971:
+  frontend\assets\app.js:972:
+> frontend\assets\app.js:973:async function reconnectWebSocket() {
+  frontend\assets\app.js:974:
+  frontend\assets\app.js:975:    if (
+  frontend\assets\app.js:976:        !isRecording
+  frontend\assets\app.js:977:        &&
+  frontend\assets\app.js:978:        !stopRequested
+  frontend\assets\app.js:979:    ) {
+  frontend\assets\app.js:980:
+  frontend\assets\app.js:981:        return;
+  frontend\assets\app.js:982:    }
+  frontend\assets\app.js:983:
+  frontend\assets\app.js:984:    if (
+> frontend\assets\app.js:985:        reconnecting
+  frontend\assets\app.js:986:    ) {
+  frontend\assets\app.js:987:
+  frontend\assets\app.js:988:        return;
+  frontend\assets\app.js:989:    }
+  frontend\assets\app.js:990:
+> frontend\assets\app.js:991:    reconnecting =
+  frontend\assets\app.js:992:        true;
+  frontend\assets\app.js:993:
+  frontend\assets\app.js:994:    try {
+  frontend\assets\app.js:995:
+> frontend\assets\app.js:996:        await createWebSocketConnection();
+  frontend\assets\app.js:997:
+  frontend\assets\app.js:998:        if (
+  frontend\assets\app.js:999:            !isRecording
+  frontend\assets\app.js:1000:            &&
+  frontend\assets\app.js:1001:            !stopRequested
+  frontend\assets\app.js:1002:        ) {
+  frontend\assets\app.js:1003:
+  frontend\assets\app.js:1004:            return;
+  frontend\assets\app.js:1005:        }
+  frontend\assets\app.js:1006:
+> frontend\assets\app.js:1007:        await replayRecordingToWebSocket();
+  frontend\assets\app.js:1008:
+> frontend\assets\app.js:1009:        reconnectAttempts =
+  frontend\assets\app.js:1010:            0;
+  frontend\assets\app.js:1011:
+  frontend\assets\app.js:1012:        connectionLost =
+  frontend\assets\app.js:1013:            false;
+  frontend\assets\app.js:1014:
+  frontend\assets\app.js:1015:        if (
+  frontend\assets\app.js:1016:            stopRequested
+  frontend\assets\app.js:1017:        ) {
+  frontend\assets\app.js:1018:
+> frontend\assets\app.js:1019:            websocket.send(
+  frontend\assets\app.js:1020:                JSON.stringify({command: "stop"
+  frontend\assets\app.js:1021:                })
+  frontend\assets\app.js:1022:            );
+  frontend\assets\app.js:1023:
+  frontend\assets\app.js:1024:            stopRequested =
+  frontend\assets\app.js:1025:                false;
+  frontend\assets\app.js:1026:
+  frontend\assets\app.js:1027:            log(
+> frontend\assets\app.js:1028:                "Recovered WebSocket connected. Stop command sent. Waiting for Parrotlet..."
+  frontend\assets\app.js:1029:            );
+  frontend\assets\app.js:1030:
+  frontend\assets\app.js:1031:        } else {
+  frontend\assets\app.js:1032:
+  frontend\assets\app.js:1033:            setStatus(
+  frontend\assets\app.js:1034:                "Recording system microphone" +
+  frontend\assets\app.js:1035:                (
+  frontend\assets\app.js:1036:                    recordingAudioMode ===
+  frontend\assets\app.js:1037:                    "microphone_and_meet_tab"
+  frontend\assets\app.js:1038:                        ? " + Google Meet tab audio"
+  frontend\assets\app.js:1039:                        : ""
+  frontend\assets\app.js:1040:                ) +
+  frontend\assets\app.js:1041:                "..."
+  frontend\assets\app.js:1042:            );
+  frontend\assets\app.js:1043:
+  frontend\assets\app.js:1044:            log(
+> frontend\assets\app.js:1045:                "Recording resumed after WebSocket reconnection."
+  frontend\assets\app.js:1046:            );
+  frontend\assets\app.js:1047:        }
+  frontend\assets\app.js:1048:
+  frontend\assets\app.js:1049:    } catch (error) {
+  frontend\assets\app.js:1050:
+  frontend\assets\app.js:1051:        log(
+> frontend\assets\app.js:1052:            `WebSocket reconnect failed: ${error.message}`
+  frontend\assets\app.js:1053:        );
+  frontend\assets\app.js:1054:
+> frontend\assets\app.js:1055:        reconnecting =
+  frontend\assets\app.js:1056:            false;
+  frontend\assets\app.js:1057:
+> frontend\assets\app.js:1058:        scheduleWebSocketReconnect();
+  frontend\assets\app.js:1059:
+  frontend\assets\app.js:1060:        return;
+  frontend\assets\app.js:1061:
+  frontend\assets\app.js:1062:    } finally {
+  frontend\assets\app.js:1063:
+> frontend\assets\app.js:1064:        reconnecting =
+  frontend\assets\app.js:1065:            false;
+  frontend\assets\app.js:1066:    }
+  frontend\assets\app.js:1067:}
+  frontend\assets\app.js:1068:
+  frontend\assets\app.js:1069:
+> frontend\assets\app.js:1070:async function openWebSocket() {
+  frontend\assets\app.js:1071:
+> frontend\assets\app.js:1072:    reconnectAttempts =
+  frontend\assets\app.js:1073:        0;
+  frontend\assets\app.js:1074:
+  frontend\assets\app.js:1075:    connectionLost =
+  frontend\assets\app.js:1076:        false;
+  frontend\assets\app.js:1077:
+  frontend\assets\app.js:1078:    stopRequested =
+  frontend\assets\app.js:1079:        false;
+  frontend\assets\app.js:1080:
+> frontend\assets\app.js:1081:    reconnecting =
+  frontend\assets\app.js:1082:        false;
+  frontend\assets\app.js:1083:
+> frontend\assets\app.js:1084:    await createWebSocketConnection();
+  frontend\assets\app.js:1085:}
+  frontend\assets\app.js:1086:
+  frontend\assets\app.js:1087:
+  frontend\assets\app.js:1088:function handleServerMessage(
+  frontend\assets\app.js:1089:    event
+  frontend\assets\app.js:1090:) {
+  frontend\assets\app.js:1091:
+  frontend\assets\app.js:1092:    let data;
+  frontend\assets\app.js:1093:
+  frontend\assets\app.js:1094:    try {
+  frontend\assets\app.js:1095:
+  frontend\assets\app.js:1096:        data =
+  frontend\assets\app.js:1809:
+  frontend\assets\app.js:1810:            dropdowns.forEach(
+  frontend\assets\app.js:1811:                other => {
+  frontend\assets\app.js:1812:
+  frontend\assets\app.js:1813:                    if (
+  frontend\assets\app.js:1814:                        other !== dropdown
+  frontend\assets\app.js:1815:                    ) {
+  frontend\assets\app.js:1816:
+> frontend\assets\app.js:1817:                        other.close();
+  frontend\assets\app.js:1818:                    }
+  frontend\assets\app.js:1819:                }
+  frontend\assets\app.js:1820:            );
+  frontend\assets\app.js:1821:
+  frontend\assets\app.js:1822:            render(
+  frontend\assets\app.js:1823:                menu
+  frontend\assets\app.js:1824:            );
+  frontend\assets\app.js:1825:
+  frontend\assets\app.js:1826:            menu.hidden =
+  frontend\assets\app.js:1827:                false;
+  frontend\assets\app.js:1828:
+  frontend\assets\app.js:1829:            trigger.setAttribute(
+  frontend\assets\app.js:1925:    trigger.addEventListener(
+  frontend\assets\app.js:1926:        "click",
+  frontend\assets\app.js:1927:        () => {
+  frontend\assets\app.js:1928:
+  frontend\assets\app.js:1929:            if (
+  frontend\assets\app.js:1930:                dropdown.isOpen()
+  frontend\assets\app.js:1931:            ) {
+  frontend\assets\app.js:1932:
+> frontend\assets\app.js:1933:                dropdown.close();
+  frontend\assets\app.js:1934:
+  frontend\assets\app.js:1935:            } else {
+  frontend\assets\app.js:1936:
+  frontend\assets\app.js:1937:                dropdown.open();
+  frontend\assets\app.js:1938:            }
+  frontend\assets\app.js:1939:        }
+  frontend\assets\app.js:1940:    );
+  frontend\assets\app.js:1941:
+  frontend\assets\app.js:1942:    menu.addEventListener(
+  frontend\assets\app.js:1943:        "keydown",
+  frontend\assets\app.js:1944:        event => {
+  frontend\assets\app.js:1945:
+  frontend\assets\app.js:1985:
+  frontend\assets\app.js:1986:                next =
+  frontend\assets\app.js:1987:                    items[items.length - 1];
+  frontend\assets\app.js:1988:
+  frontend\assets\app.js:1989:            } else if (
+  frontend\assets\app.js:1990:                event.key === "Tab"
+  frontend\assets\app.js:1991:            ) {
+  frontend\assets\app.js:1992:
+> frontend\assets\app.js:1993:                dropdown.close();
+  frontend\assets\app.js:1994:            }
+  frontend\assets\app.js:1995:
+  frontend\assets\app.js:1996:            if (
+  frontend\assets\app.js:1997:                next
+  frontend\assets\app.js:1998:            ) {
+  frontend\assets\app.js:1999:
+  frontend\assets\app.js:2000:                event.preventDefault();
+  frontend\assets\app.js:2001:
+  frontend\assets\app.js:2002:                next.focus();
+  frontend\assets\app.js:2003:            }
+  frontend\assets\app.js:2004:        }
+  frontend\assets\app.js:2005:    );
+  frontend\assets\app.js:2100:
+  frontend\assets\app.js:2101:                if (
+  frontend\assets\app.js:2102:                    dropdown.isOpen()
+  frontend\assets\app.js:2103:                    &&
+  frontend\assets\app.js:2104:                    event.target.closest(".dropdown")
+  frontend\assets\app.js:2105:                        !== dropdown.trigger.closest(".dropdown")
+  frontend\assets\app.js:2106:                ) {
+  frontend\assets\app.js:2107:
+> frontend\assets\app.js:2108:                    dropdown.close();
+  frontend\assets\app.js:2109:                }
+  frontend\assets\app.js:2110:            }
+  frontend\assets\app.js:2111:        );
+  frontend\assets\app.js:2112:    }
+  frontend\assets\app.js:2113:);
+  frontend\assets\app.js:2114:
+  frontend\assets\app.js:2115:
+  frontend\assets\app.js:2116:let selectedModelValue =
+  frontend\assets\app.js:2117:    ALL_MODELS;
+  frontend\assets\app.js:2118:
+  frontend\assets\app.js:2119:
+  frontend\assets\app.js:2120:function selectedSlots() {
+  frontend\assets\app.js:2242:
+  frontend\assets\app.js:2243:            menu.appendChild(
+  frontend\assets\app.js:2244:                dropdownItem(
+  frontend\assets\app.js:2245:                    {
+  frontend\assets\app.js:2246:                        ...choice,
+  frontend\assets\app.js:2247:                        checked: choice.value === selectedModelValue,
+  frontend\assets\app.js:2248:                        onSelect: () => {
+  frontend\assets\app.js:2249:
+> frontend\assets\app.js:2250:                            modelDropdown.close(
+  frontend\assets\app.js:2251:                                true
+  frontend\assets\app.js:2252:                            );
+  frontend\assets\app.js:2253:
+  frontend\assets\app.js:2254:                            setModelSelection(
+  frontend\assets\app.js:2255:                                choice.value
+  frontend\assets\app.js:2256:                            );
+  frontend\assets\app.js:2257:                        }
+  frontend\assets\app.js:2258:                    }
+  frontend\assets\app.js:2259:                )
+  frontend\assets\app.js:2260:            );
+  frontend\assets\app.js:2261:        }
+  frontend\assets\app.js:2262:    );
+  frontend\assets\app.js:2616:        slot =>
+  frontend\assets\app.js:2617:            slot.status.summary === "generating"
+  frontend\assets\app.js:2618:            ||
+  frontend\assets\app.js:2619:            slot.status.mindmap === "generating"
+  frontend\assets\app.js:2620:    );
+  frontend\assets\app.js:2621:}
+  frontend\assets\app.js:2622:
+  frontend\assets\app.js:2623:
+> frontend\assets\app.js:2624:function pendingGenerations(
+  frontend\assets\app.js:2625:    slots
+  frontend\assets\app.js:2626:) {
+  frontend\assets\app.js:2627:
+  frontend\assets\app.js:2628:    const jobs =
+  frontend\assets\app.js:2629:        [];
+  frontend\assets\app.js:2630:
+  frontend\assets\app.js:2631:    slots.forEach(
+  frontend\assets\app.js:2632:        slot => {
+  frontend\assets\app.js:2633:
+  frontend\assets\app.js:2634:            if (
+  frontend\assets\app.js:2635:                !slot.intel
+  frontend\assets\app.js:2636:                &&
+  frontend\assets\app.js:2665:}
+  frontend\assets\app.js:2666:
+  frontend\assets\app.js:2667:
+  frontend\assets\app.js:2668:function updateGenerateButton() {
+  frontend\assets\app.js:2669:
+  frontend\assets\app.js:2670:    generateBtn.disabled =
+  frontend\assets\app.js:2671:        !transcript
+  frontend\assets\app.js:2672:        ||
+> frontend\assets\app.js:2673:        !pendingGenerations(
+  frontend\assets\app.js:2674:            selectedSlots()
+  frontend\assets\app.js:2675:        ).length;
+  frontend\assets\app.js:2676:
+  frontend\assets\app.js:2677:    document.dispatchEvent(
+  frontend\assets\app.js:2678:        new CustomEvent("meetmind:transcript-state")
+  frontend\assets\app.js:2679:    );
+  frontend\assets\app.js:2680:}
+  frontend\assets\app.js:2681:
+  frontend\assets\app.js:2682:
+  frontend\assets\app.js:2683:let waveAnimationRequest =
+  frontend\assets\app.js:2684:    null;
+  frontend\assets\app.js:2685:
+  frontend\assets\app.js:4101:                    "Display audio sharing is unsupported. Using microphone-only recording."
+  frontend\assets\app.js:4102:                );
+  frontend\assets\app.js:4103:            }
+  frontend\assets\app.js:4104:        }
+  frontend\assets\app.js:4105:
+  frontend\assets\app.js:4106:        /*
+  frontend\assets\app.js:4107:         * CONNECT TO BACKEND
+  frontend\assets\app.js:4108:         */
+> frontend\assets\app.js:4109:        await openWebSocket();
+  frontend\assets\app.js:4110:
+  frontend\assets\app.js:4111:        if (
+> frontend\assets\app.js:4112:            !websocket ||
+> frontend\assets\app.js:4113:            websocket.readyState !== WebSocket.OPEN
+  frontend\assets\app.js:4114:        ) {
+> frontend\assets\app.js:4115:            throw new Error("WebSocket connection failed.");
+  frontend\assets\app.js:4116:        }
+  frontend\assets\app.js:4117:
+  frontend\assets\app.js:4118:        /*
+  frontend\assets\app.js:4119:         * REQUEST MICROPHONE PERMISSION
+  frontend\assets\app.js:4120:         */
+  frontend\assets\app.js:4121:        setStatus("Requesting microphone permission...");
+  frontend\assets\app.js:4122:
+  frontend\assets\app.js:4123:        if (
+  frontend\assets\app.js:4124:            !navigator.mediaDevices ||
+  frontend\assets\app.js:4125:            typeof navigator.mediaDevices.getUserMedia !== "function"
+  frontend\assets\app.js:4126:        ) {
+  frontend\assets\app.js:4127:            throw new Error(
+  frontend\assets\app.js:4232:            remoteGain.connect(mixBus);
+  frontend\assets\app.js:4233:        }
+  frontend\assets\app.js:4234:
+  frontend\assets\app.js:4235:        mixBus.connect(processorNode);
+  frontend\assets\app.js:4236:
+  frontend\assets\app.js:4237:        /*
+  frontend\assets\app.js:4238:         * AUDIO PROCESSING
+  frontend\assets\app.js:4239:         * Downsample to 16 kHz, convert to PCM16, and send audio
+> frontend\assets\app.js:4240:         * chunks to the backend WebSocket.
+  frontend\assets\app.js:4241:         */
+  frontend\assets\app.js:4242:        processorNode.onaudioprocess = function(event) {
+  frontend\assets\app.js:4243:            if (!isRecording || recordingPaused) return;
+  frontend\assets\app.js:4244:
+  frontend\assets\app.js:4245:            const input = event.inputBuffer.getChannelData(0);
+  frontend\assets\app.js:4246:
+  frontend\assets\app.js:4247:            if (!input || !input.length) return;
+  frontend\assets\app.js:4248:
+  frontend\assets\app.js:4249:            const pcm16k = downsampleBuffer(
+  frontend\assets\app.js:4250:                input,
+  frontend\assets\app.js:4251:                audioContext.sampleRate,
+  frontend\assets\app.js:4252:                16000
+  frontend\assets\app.js:4256:
+  frontend\assets\app.js:4257:            const pcmBuffer = floatToPCM16(pcm16k);
+  frontend\assets\app.js:4258:
+  frontend\assets\app.js:4259:            if (!pcmBuffer || !pcmBuffer.byteLength) return;
+  frontend\assets\app.js:4260:
+  frontend\assets\app.js:4261:            recordingPcmChunks.push(pcmBuffer.slice(0));
+  frontend\assets\app.js:4262:
+  frontend\assets\app.js:4263:            if (
+> frontend\assets\app.js:4264:                websocket &&
+> frontend\assets\app.js:4265:                websocket.readyState === WebSocket.OPEN &&
+  frontend\assets\app.js:4266:                !connectionLost &&
+> frontend\assets\app.js:4267:                !replayingRecording
+  frontend\assets\app.js:4268:            ) {
+> frontend\assets\app.js:4269:                websocket.send(pcmBuffer);
+  frontend\assets\app.js:4270:            }
+  frontend\assets\app.js:4271:        };
+  frontend\assets\app.js:4272:
+  frontend\assets\app.js:4273:        /*
+  frontend\assets\app.js:4274:         * KEEP THE AUDIO PROCESSOR RUNNING WITHOUT PLAYING
+  frontend\assets\app.js:4275:         * THE MIXED AUDIO BACK TO THE USER.
+  frontend\assets\app.js:4276:         */
+  frontend\assets\app.js:4277:        silentGainNode = audioContext.createGain();
+  frontend\assets\app.js:4278:        silentGainNode.gain.value = 0;
+  frontend\assets\app.js:4279:
+  frontend\assets\app.js:4280:        processorNode.connect(silentGainNode);
+  frontend\assets\app.js:4281:        silentGainNode.connect(audioContext.destination);
+  frontend\assets\app.js:4282:
+  frontend\assets\app.js:4283:        /*
+  frontend\assets\app.js:4284:         * START BACKEND RECORDING
+  frontend\assets\app.js:4285:         */
+  frontend\assets\app.js:4286:        recordingAudioMode = requestedAudioMode;
+  frontend\assets\app.js:4287:        recordingPcmChunks = [];
+  frontend\assets\app.js:4288:
+> frontend\assets\app.js:4289:        websocket.send(JSON.stringify({
+  frontend\assets\app.js:4290:            command: "start",
+  frontend\assets\app.js:4291:            template: activeTemplate(),
+  frontend\assets\app.js:4292:            audio_mode: recordingAudioMode,
+  frontend\assets\app.js:4293:            audio_sources: requestedAudioSources
+  frontend\assets\app.js:4294:        }));
+  frontend\assets\app.js:4295:
+  frontend\assets\app.js:4296:        /*
+  frontend\assets\app.js:4297:         * UPDATE RECORDING UI
+  frontend\assets\app.js:4298:         */
+  frontend\assets\app.js:4299:        isRecording = true;
+  frontend\assets\app.js:4300:        recordingPaused = false;
+  frontend\assets\app.js:4301:
+  frontend\assets\app.js:4333:        log(`Start error: ${error.message}`);
+  frontend\assets\app.js:4334:
+  frontend\assets\app.js:4335:        setStatus(
+  frontend\assets\app.js:4336:            error.message || "Could not start recording."
+  frontend\assets\app.js:4337:        );
+  frontend\assets\app.js:4338:
+  frontend\assets\app.js:4339:        cleanupAudio();
+  frontend\assets\app.js:4340:
+> frontend\assets\app.js:4341:        if (websocket) {
+  frontend\assets\app.js:4342:            try {
+> frontend\assets\app.js:4343:                websocket.close();
+  frontend\assets\app.js:4344:            } catch (e) {}
+  frontend\assets\app.js:4345:
+> frontend\assets\app.js:4346:            websocket = null;
+  frontend\assets\app.js:4347:        }
+  frontend\assets\app.js:4348:
+  frontend\assets\app.js:4349:        isRecording = false;
+  frontend\assets\app.js:4350:        stopRequested = false;
+  frontend\assets\app.js:4351:        connectionLost = false;
+  frontend\assets\app.js:4352:        recordingPcmChunks = [];
+  frontend\assets\app.js:4353:
+  frontend\assets\app.js:4354:        recordBtn.disabled = false;
+  frontend\assets\app.js:4355:        recordBtn.textContent = "Start Recording";
+  frontend\assets\app.js:4356:        recordBtn.classList.remove("recording");
+  frontend\assets\app.js:4357:        cancelRecordingBtn.hidden = true;
+  frontend\assets\app.js:4358:    }
+  frontend\assets\app.js:4390:            silentGainNode.disconnect();
+  frontend\assets\app.js:4391:        } catch (error) {}
+  frontend\assets\app.js:4392:
+  frontend\assets\app.js:4393:        silentGainNode = null;
+  frontend\assets\app.js:4394:    }
+  frontend\assets\app.js:4395:
+  frontend\assets\app.js:4396:    if (audioContext) {
+  frontend\assets\app.js:4397:        try {
+> frontend\assets\app.js:4398:            audioContext.close();
+  frontend\assets\app.js:4399:        } catch (error) {}
+  frontend\assets\app.js:4400:
+  frontend\assets\app.js:4401:        audioContext = null;
+  frontend\assets\app.js:4402:    }
+  frontend\assets\app.js:4403:
+  frontend\assets\app.js:4404:    if (microphoneStream) {
+  frontend\assets\app.js:4405:        microphoneStream.getTracks().forEach(track => {
+  frontend\assets\app.js:4406:            try {
+  frontend\assets\app.js:4407:                track.stop();
+  frontend\assets\app.js:4408:            } catch (error) {}
+  frontend\assets\app.js:4409:        });
+  frontend\assets\app.js:4410:
+  frontend\assets\app.js:4417:                track.stop();
+  frontend\assets\app.js:4418:            } catch (error) {}
+  frontend\assets\app.js:4419:        });
+  frontend\assets\app.js:4420:
+  frontend\assets\app.js:4421:        meetTabStream = null;
+  frontend\assets\app.js:4422:    }
+  frontend\assets\app.js:4423:}
+  frontend\assets\app.js:4424:
+> frontend\assets\app.js:4425:function stopRecording() {
+  frontend\assets\app.js:4426:
+  frontend\assets\app.js:4427:    if (
+  frontend\assets\app.js:4428:        !isRecording
+  frontend\assets\app.js:4429:    ) {
+  frontend\assets\app.js:4430:
+  frontend\assets\app.js:4431:        return;
+  frontend\assets\app.js:4432:    }
+  frontend\assets\app.js:4433:
+  frontend\assets\app.js:4434:
+  frontend\assets\app.js:4435:    isRecording =
+  frontend\assets\app.js:4436:        false;
+  frontend\assets\app.js:4437:
+  frontend\assets\app.js:4439:        false;
+  frontend\assets\app.js:4440:
+  frontend\assets\app.js:4441:    stopRequested =
+  frontend\assets\app.js:4442:        true;
+  frontend\assets\app.js:4443:
+  frontend\assets\app.js:4444:    stopTimer();
+  frontend\assets\app.js:4445:
+  frontend\assets\app.js:4446:    setStatus(
+> frontend\assets\app.js:4447:        "Stopping recording and finalizing audio..."
+  frontend\assets\app.js:4448:    );
+  frontend\assets\app.js:4449:
+  frontend\assets\app.js:4450:    recordBtn.disabled =
+  frontend\assets\app.js:4451:        true;
+  frontend\assets\app.js:4452:
+  frontend\assets\app.js:4453:    recordBtn.textContent =
+  frontend\assets\app.js:4454:        "Start Recording";
+  frontend\assets\app.js:4455:
+  frontend\assets\app.js:4456:    recordBtn.classList.remove(
+  frontend\assets\app.js:4457:        "recording"
+  frontend\assets\app.js:4458:    );
+  frontend\assets\app.js:4459:
+  frontend\assets\app.js:4460:    cancelRecordingBtn.hidden =
+  frontend\assets\app.js:4461:        true;
+  frontend\assets\app.js:4462:
+  frontend\assets\app.js:4463:    cleanupAudio();
+  frontend\assets\app.js:4464:
+  frontend\assets\app.js:4465:
+  frontend\assets\app.js:4466:    if (
+> frontend\assets\app.js:4467:        websocket
+  frontend\assets\app.js:4468:    ) {
+  frontend\assets\app.js:4469:
+  frontend\assets\app.js:4470:        intentionalSocketClose =
+  frontend\assets\app.js:4471:            true;
+  frontend\assets\app.js:4472:
+  frontend\assets\app.js:4473:        try {
+> frontend\assets\app.js:4474:            websocket.close();
+  frontend\assets\app.js:4475:        } catch (error) {}
+  frontend\assets\app.js:4476:
+> frontend\assets\app.js:4477:        websocket =
+  frontend\assets\app.js:4478:            null;
+  frontend\assets\app.js:4479:    }
+  frontend\assets\app.js:4480:
+  frontend\assets\app.js:4481:    intentionalSocketClose =
+  frontend\assets\app.js:4482:        false;
+  frontend\assets\app.js:4483:
+  frontend\assets\app.js:4484:    connectionLost =
+  frontend\assets\app.js:4485:        true;
+  frontend\assets\app.js:4486:
+> frontend\assets\app.js:4487:    reconnectAttempts =
+  frontend\assets\app.js:4488:        0;
+  frontend\assets\app.js:4489:
+  frontend\assets\app.js:4490:    log(
+> frontend\assets\app.js:4491:        `Stop requested. ${recordingPcmChunks.length} PCM chunks retained locally. Establishing a fresh WebSocket to finalize the complete recording...`
+  frontend\assets\app.js:4492:    );
+  frontend\assets\app.js:4493:
+> frontend\assets\app.js:4494:    scheduleWebSocketReconnect();
+  frontend\assets\app.js:4495:}
+  frontend\assets\app.js:4496:
+  frontend\assets\app.js:4497:
+  frontend\assets\app.js:4498:function cancelRecording() {
+  frontend\assets\app.js:4499:
+  frontend\assets\app.js:4500:    if (
+  frontend\assets\app.js:4501:        !isRecording
+  frontend\assets\app.js:4502:    ) {
+  frontend\assets\app.js:4503:
+  frontend\assets\app.js:4504:        return;
+  frontend\assets\app.js:4505:    }
+  frontend\assets\app.js:4506:
+  frontend\assets\app.js:4515:    stopRequested =
+  frontend\assets\app.js:4516:        false;
+  frontend\assets\app.js:4517:
+  frontend\assets\app.js:4518:    stopTimer();
+  frontend\assets\app.js:4519:
+  frontend\assets\app.js:4520:    cleanupAudio();
+  frontend\assets\app.js:4521:
+  frontend\assets\app.js:4522:    if (
+> frontend\assets\app.js:4523:        reconnectTimer
+  frontend\assets\app.js:4524:    ) {
+  frontend\assets\app.js:4525:
+  frontend\assets\app.js:4526:        clearTimeout(
+> frontend\assets\app.js:4527:            reconnectTimer
+  frontend\assets\app.js:4528:        );
+  frontend\assets\app.js:4529:
+> frontend\assets\app.js:4530:        reconnectTimer =
+  frontend\assets\app.js:4531:            null;
+  frontend\assets\app.js:4532:    }
+  frontend\assets\app.js:4533:
+> frontend\assets\app.js:4534:    reconnectAttempts =
+  frontend\assets\app.js:4535:        0;
+  frontend\assets\app.js:4536:
+  frontend\assets\app.js:4537:    if (
+> frontend\assets\app.js:4538:        websocket
+  frontend\assets\app.js:4539:    ) {
+  frontend\assets\app.js:4540:
+> frontend\assets\app.js:4541:        websocket.onclose =
+  frontend\assets\app.js:4542:            null;
+  frontend\assets\app.js:4543:
+> frontend\assets\app.js:4544:        websocket.onmessage =
+  frontend\assets\app.js:4545:            null;
+  frontend\assets\app.js:4546:
+  frontend\assets\app.js:4547:        try {
+  frontend\assets\app.js:4548:
+  frontend\assets\app.js:4549:            if (
+> frontend\assets\app.js:4550:                websocket.readyState ===
+> frontend\assets\app.js:4551:                    WebSocket.OPEN
+  frontend\assets\app.js:4552:            ) {
+  frontend\assets\app.js:4553:
+> frontend\assets\app.js:4554:                websocket.send(
+  frontend\assets\app.js:4555:                    JSON.stringify({
+  frontend\assets\app.js:4556:                        command: "cancel"
+  frontend\assets\app.js:4557:                    })
+  frontend\assets\app.js:4558:                );
+  frontend\assets\app.js:4559:            }
+  frontend\assets\app.js:4560:
+> frontend\assets\app.js:4561:            websocket.close();
+  frontend\assets\app.js:4562:
+  frontend\assets\app.js:4563:        } catch (error) {}
+  frontend\assets\app.js:4564:
+> frontend\assets\app.js:4565:        websocket =
+  frontend\assets\app.js:4566:            null;
+  frontend\assets\app.js:4567:    }
+  frontend\assets\app.js:4568:
+  frontend\assets\app.js:4569:    connectionLost =
+  frontend\assets\app.js:4570:        false;
+  frontend\assets\app.js:4571:
+  frontend\assets\app.js:4572:    connectionEl.textContent =
+  frontend\assets\app.js:4573:        "Ready";
+  frontend\assets\app.js:4574:
+  frontend\assets\app.js:4575:    statusDot.style.background =
+  frontend\assets\app.js:4576:        "";
+  frontend\assets\app.js:4577:
+  frontend\assets\app.js:4744:    slot
+  frontend\assets\app.js:4745:) {
+  frontend\assets\app.js:4746:
+  frontend\assets\app.js:4747:    const epoch = sessionEpoch;
+  frontend\assets\app.js:4748:    const label = slot.model.label;
+  frontend\assets\app.js:4749:
+  frontend\assets\app.js:4750:    setGenerationStatus(slot, "mindmap", "generating");
+  frontend\assets\app.js:4751:    slot.els.mindMapContainer.innerHTML = loadingHtml(
+> frontend\assets\app.js:4752:        `${label} is mapping the complete transcript...`
+  frontend\assets\app.js:4753:    );
+  frontend\assets\app.js:4754:    mountWaveLoaders(slot.els.mindMapContainer);
+  frontend\assets\app.js:4755:    log(`Sending complete transcript to ${label} for mind-map generation.`);
+  frontend\assets\app.js:4756:
+  frontend\assets\app.js:4757:    try {
+  frontend\assets\app.js:4758:        const data = await postGeneration(
+  frontend\assets\app.js:4759:            "/api/meeting/mindmap",
+  frontend\assets\app.js:4760:            slot,
+  frontend\assets\app.js:4761:            "Mind-map generation failed."
+  frontend\assets\app.js:4762:        );
+  frontend\assets\app.js:4763:
+  frontend\assets\app.js:4764:        if (epoch !== sessionEpoch) {
+  frontend\assets\app.js:6542:            item => `${item.label} (${item.slot.model.label})`
+  frontend\assets\app.js:6543:        )
+  frontend\assets\app.js:6544:        .join(
+  frontend\assets\app.js:6545:            " + "
+  frontend\assets\app.js:6546:        );
+  frontend\assets\app.js:6547:}
+  frontend\assets\app.js:6548:
+  frontend\assets\app.js:6549:
+> frontend\assets\app.js:6550:function replayAnimation(
+  frontend\assets\app.js:6551:    element,
+  frontend\assets\app.js:6552:    className
+  frontend\assets\app.js:6553:) {
+  frontend\assets\app.js:6554:
+  frontend\assets\app.js:6555:    element.classList.remove(
+  frontend\assets\app.js:6556:        className
+  frontend\assets\app.js:6557:    );
+  frontend\assets\app.js:6558:
+  frontend\assets\app.js:6559:    void element.offsetWidth;
+  frontend\assets\app.js:6560:
+  frontend\assets\app.js:6561:    element.classList.add(
+  frontend\assets\app.js:6562:        className
+  frontend\assets\app.js:7081:                        if (
+  frontend\assets\app.js:7082:                            tile.state
+  frontend\assets\app.js:7083:                            &&
+  frontend\assets\app.js:7084:                            tile.state !== "ready"
+  frontend\assets\app.js:7085:                            &&
+  frontend\assets\app.js:7086:                            !prefersReducedMotion()
+  frontend\assets\app.js:7087:                        ) {
+  frontend\assets\app.js:7088:
+> frontend\assets\app.js:7089:                            replayAnimation(
+  frontend\assets\app.js:7090:                                tile.tile,
+  frontend\assets\app.js:7091:                                "is-arriving"
+  frontend\assets\app.js:7092:                            );
+  frontend\assets\app.js:7093:                        }
+  frontend\assets\app.js:7094:                    }
+  frontend\assets\app.js:7095:
+  frontend\assets\app.js:7096:                    tile.state =
+  frontend\assets\app.js:7097:                        state;
+  frontend\assets\app.js:7098:
+  frontend\assets\app.js:7099:                    tile.tile.dataset.state =
+  frontend\assets\app.js:7100:                        state;
+  frontend\assets\app.js:7101:
+  frontend\assets\app.js:7201:
+  frontend\assets\app.js:7202:        reportCount.textContent =
+  frontend\assets\app.js:7203:            count;
+  frontend\assets\app.js:7204:
+  frontend\assets\app.js:7205:        if (
+  frontend\assets\app.js:7206:            !prefersReducedMotion()
+  frontend\assets\app.js:7207:        ) {
+  frontend\assets\app.js:7208:
+> frontend\assets\app.js:7209:            replayAnimation(
+  frontend\assets\app.js:7210:                reportCount,
+> frontend\assets\app.js:7211:                "is-bumping"
+  frontend\assets\app.js:7212:            );
+  frontend\assets\app.js:7213:        }
+  frontend\assets\app.js:7214:    }
+  frontend\assets\app.js:7215:
+  frontend\assets\app.js:7216:    reportBuilder.classList.toggle(
+  frontend\assets\app.js:7217:        "has-selection",
+  frontend\assets\app.js:7218:        items.length > 0
+  frontend\assets\app.js:7219:    );
+  frontend\assets\app.js:7220:
+  frontend\assets\app.js:7221:    const wasDisabled =
+  frontend\assets\app.js:7222:        downloadFullReportBtn.disabled;
+  frontend\assets\app.js:7223:
+  frontend\assets\app.js:7229:    if (
+  frontend\assets\app.js:7230:        wasDisabled
+  frontend\assets\app.js:7231:        &&
+  frontend\assets\app.js:7232:        !downloadFullReportBtn.disabled
+  frontend\assets\app.js:7233:        &&
+  frontend\assets\app.js:7234:        !prefersReducedMotion()
+  frontend\assets\app.js:7235:    ) {
+  frontend\assets\app.js:7236:
+> frontend\assets\app.js:7237:        replayAnimation(
+  frontend\assets\app.js:7238:            downloadFullReportBtn,
+  frontend\assets\app.js:7239:            "is-armed"
+  frontend\assets\app.js:7240:        );
+  frontend\assets\app.js:7241:    }
+  frontend\assets\app.js:7242:
+  frontend\assets\app.js:7243:    reportSelectAllBtn.disabled =
+  frontend\assets\app.js:7244:        fullReportBusy
+  frontend\assets\app.js:7245:        ||
+  frontend\assets\app.js:7246:        readyIds.size === 0
+  frontend\assets\app.js:7247:        ||
+  frontend\assets\app.js:7248:        items.length === readyIds.size;
+  frontend\assets\app.js:7249:
+  frontend\assets\app.js:7323:        refreshReportBuilder
+  frontend\assets\app.js:7324:    );
+  frontend\assets\app.js:7325:
+  frontend\assets\app.js:7326:
+  frontend\assets\app.js:7327:function getUnsavedEdits(
+  frontend\assets\app.js:7328:    items
+  frontend\assets\app.js:7329:) {
+  frontend\assets\app.js:7330:
+> frontend\assets\app.js:7331:    const pending =
+  frontend\assets\app.js:7332:        [];
+  frontend\assets\app.js:7333:
+  frontend\assets\app.js:7334:    items.forEach(
+  frontend\assets\app.js:7335:        item => {
+  frontend\assets\app.js:7336:
+  frontend\assets\app.js:7337:            const slot =
+  frontend\assets\app.js:7338:                item.slot;
+  frontend\assets\app.js:7339:
+  frontend\assets\app.js:7340:            if (
+  frontend\assets\app.js:7341:                item.kind === "summary"
+  frontend\assets\app.js:7342:            ) {
+  frontend\assets\app.js:7343:
+  frontend\assets\app.js:7349:                if (
+  frontend\assets\app.js:7350:                    summaryActions
+  frontend\assets\app.js:7351:                    &&
+  frontend\assets\app.js:7352:                    summaryActions.classList.contains(
+  frontend\assets\app.js:7353:                        "visible"
+  frontend\assets\app.js:7354:                    )
+  frontend\assets\app.js:7355:                ) {
+  frontend\assets\app.js:7356:
+> frontend\assets\app.js:7357:                    pending.push(
+  frontend\assets\app.js:7358:                        `Meeting Intelligence (${slot.model.label})`
+  frontend\assets\app.js:7359:                    );
+  frontend\assets\app.js:7360:                }
+  frontend\assets\app.js:7361:
+  frontend\assets\app.js:7362:            } else if (
+  frontend\assets\app.js:7363:                slot.els.mindMapActions.classList.contains(
+  frontend\assets\app.js:7364:                    "visible"
+  frontend\assets\app.js:7365:                )
+  frontend\assets\app.js:7366:            ) {
+  frontend\assets\app.js:7367:
+> frontend\assets\app.js:7368:                pending.push(
+  frontend\assets\app.js:7369:                    `Mind Map (${slot.model.label})`
+  frontend\assets\app.js:7370:                );
+  frontend\assets\app.js:7371:            }
+  frontend\assets\app.js:7372:        }
+  frontend\assets\app.js:7373:    );
+  frontend\assets\app.js:7374:
+> frontend\assets\app.js:7375:    return pending;
+  frontend\assets\app.js:7376:}
+  frontend\assets\app.js:7377:
+  frontend\assets\app.js:7378:
+  frontend\assets\app.js:7379:async function getSignedInUsername() {
+  frontend\assets\app.js:7380:
+  frontend\assets\app.js:7381:    try {
+  frontend\assets\app.js:7382:
+  frontend\assets\app.js:7383:        if (
+  frontend\assets\app.js:7384:            !window.MeetMindAuth
+  frontend\assets\app.js:7385:        ) {
+  frontend\assets\app.js:7386:
+  frontend\assets\app.js:7387:            return "";
+  frontend\assets\app.js:7403:    ) {
+  frontend\assets\app.js:7404:
+  frontend\assets\app.js:7405:        return "";
+  frontend\assets\app.js:7406:    }
+  frontend\assets\app.js:7407:}
+  frontend\assets\app.js:7408:
+  frontend\assets\app.js:7409:
+  frontend\assets\app.js:7410:async function confirmUnsavedEdits(
+> frontend\assets\app.js:7411:    pending
+  frontend\assets\app.js:7412:) {
+  frontend\assets\app.js:7413:
+  frontend\assets\app.js:7414:    const username =
+  frontend\assets\app.js:7415:        await getSignedInUsername();
+  frontend\assets\app.js:7416:
+  frontend\assets\app.js:7417:    const message =
+> frontend\assets\app.js:7418:        `${username ? `${username}, you` : "You"} have unsaved changes in the panel${pending.length > 1 ? "s" : ""} below. `
+  frontend\assets\app.js:7419:        +
+  frontend\assets\app.js:7420:        "Kindly save them and try again, or continue with the previously saved version of the summary and mind map.";
+  frontend\assets\app.js:7421:
+  frontend\assets\app.js:7422:    if (
+  frontend\assets\app.js:7423:        window.MeetMindDialog
+  frontend\assets\app.js:7424:    ) {
+  frontend\assets\app.js:7425:
+  frontend\assets\app.js:7426:        return window.MeetMindDialog.confirm(
+  frontend\assets\app.js:7427:            {
+  frontend\assets\app.js:7428:                title:
+  frontend\assets\app.js:7429:                    "Unsaved changes",
+  frontend\assets\app.js:7430:
+  frontend\assets\app.js:7431:                message:
+  frontend\assets\app.js:7432:                    message,
+  frontend\assets\app.js:7433:
+  frontend\assets\app.js:7434:                items:
+> frontend\assets\app.js:7435:                    pending,
+  frontend\assets\app.js:7436:
+  frontend\assets\app.js:7437:                confirmText:
+  frontend\assets\app.js:7438:                    "Use Saved Version",
+  frontend\assets\app.js:7439:
+  frontend\assets\app.js:7440:                cancelText:
+  frontend\assets\app.js:7441:                    "Go Back & Save"
+  frontend\assets\app.js:7442:            }
+  frontend\assets\app.js:7443:        );
+  frontend\assets\app.js:7444:    }
+  frontend\assets\app.js:7445:
+  frontend\assets\app.js:7446:    return window.confirm(
+> frontend\assets\app.js:7447:        `${message}\n\n- ${pending.join("\n- ")}`
+  frontend\assets\app.js:7448:    );
+  frontend\assets\app.js:7449:}
+  frontend\assets\app.js:7450:
+  frontend\assets\app.js:7451:
+  frontend\assets\app.js:7452:async function renderSavedMindMapCanvas(
+  frontend\assets\app.js:7453:    mindmap
+  frontend\assets\app.js:7454:) {
+  frontend\assets\app.js:7455:
+  frontend\assets\app.js:7456:    const exportWrapper =
+  frontend\assets\app.js:7457:        document.createElement(
+  frontend\assets\app.js:7458:            "div"
+  frontend\assets\app.js:7459:        );
+  frontend\assets\app.js:8054:        log(
+  frontend\assets\app.js:8055:            "Full report export failed: jsPDF or html2canvas could not be loaded."
+  frontend\assets\app.js:8056:        );
+  frontend\assets\app.js:8057:
+  frontend\assets\app.js:8058:        return;
+  frontend\assets\app.js:8059:    }
+  frontend\assets\app.js:8060:
+  frontend\assets\app.js:8061:
+> frontend\assets\app.js:8062:    const pending =
+  frontend\assets\app.js:8063:        getUnsavedEdits(
+  frontend\assets\app.js:8064:            items
+  frontend\assets\app.js:8065:        );
+  frontend\assets\app.js:8066:
+  frontend\assets\app.js:8067:    if (
+> frontend\assets\app.js:8068:        pending.length
+  frontend\assets\app.js:8069:    ) {
+  frontend\assets\app.js:8070:
+  frontend\assets\app.js:8071:        const proceed =
+  frontend\assets\app.js:8072:            await confirmUnsavedEdits(
+> frontend\assets\app.js:8073:                pending
+  frontend\assets\app.js:8074:            );
+  frontend\assets\app.js:8075:
+  frontend\assets\app.js:8076:        if (
+  frontend\assets\app.js:8077:            !proceed
+  frontend\assets\app.js:8078:        ) {
+  frontend\assets\app.js:8079:
+  frontend\assets\app.js:8080:            setStatus(
+  frontend\assets\app.js:8081:                "Report download cancelled. Save your changes and try again."
+  frontend\assets\app.js:8082:            );
+  frontend\assets\app.js:8083:
+  frontend\assets\app.js:8084:            return;
+  frontend\assets\app.js:8085:        }
+  frontend\assets\app.js:8563:recordBtn.addEventListener(
+  frontend\assets\app.js:8564:    "click",
+  frontend\assets\app.js:8565:    function() {
+  frontend\assets\app.js:8566:
+  frontend\assets\app.js:8567:        if (
+  frontend\assets\app.js:8568:            isRecording
+  frontend\assets\app.js:8569:        ) {
+  frontend\assets\app.js:8570:
+> frontend\assets\app.js:8571:            stopRecording();
+  frontend\assets\app.js:8572:
+  frontend\assets\app.js:8573:        } else if (
+  frontend\assets\app.js:8574:            transcript
+  frontend\assets\app.js:8575:            &&
+  frontend\assets\app.js:8576:            !currentMeetingId
+  frontend\assets\app.js:8577:            &&
+  frontend\assets\app.js:8578:            !(window.meetmindDoctor && window.meetmindDoctor.currentId())
+  frontend\assets\app.js:8579:        ) {
+  frontend\assets\app.js:8580:
+  frontend\assets\app.js:8581:            openNewMeetingModal();
+  frontend\assets\app.js:8582:
+  frontend\assets\app.js:8583:        } else {
+  frontend\assets\app.js:8698:            dropdowns.find(
+  frontend\assets\app.js:8699:                dropdown => dropdown.isOpen()
+  frontend\assets\app.js:8700:            );
+  frontend\assets\app.js:8701:
+  frontend\assets\app.js:8702:        if (
+  frontend\assets\app.js:8703:            openDropdown
+  frontend\assets\app.js:8704:        ) {
+  frontend\assets\app.js:8705:
+> frontend\assets\app.js:8706:            openDropdown.close(
+  frontend\assets\app.js:8707:                true
+  frontend\assets\app.js:8708:            );
+  frontend\assets\app.js:8709:
+  frontend\assets\app.js:8710:            return;
+  frontend\assets\app.js:8711:        }
+  frontend\assets\app.js:8712:
+  frontend\assets\app.js:8713:        if (
+  frontend\assets\app.js:8714:            expandedMindMapSlot
+  frontend\assets\app.js:8715:            &&
+  frontend\assets\app.js:8716:            !newMeetingOverlay.classList.contains(
+  frontend\assets\app.js:8717:                "visible"
+  frontend\assets\app.js:8718:            )
+  frontend\assets\app.js:8783:    // Invalidate any answer or voice-transcription request still in flight.
+  frontend\assets\app.js:8784:    qaRequestEpoch++;
+  frontend\assets\app.js:8785:    qaVoiceEpoch++;
+  frontend\assets\app.js:8786:    transcriptQaEnabled = false;
+  frontend\assets\app.js:8787:    qaBusy = false;
+  frontend\assets\app.js:8788:
+  frontend\assets\app.js:8789:    if (qaRecorder) {
+  frontend\assets\app.js:8790:        qaRecorder.ondataavailable = null;
+> frontend\assets\app.js:8791:        qaRecorder.onerror = null;
+  frontend\assets\app.js:8792:        qaRecorder.onstop = null;
+  frontend\assets\app.js:8793:
+  frontend\assets\app.js:8794:        try {
+  frontend\assets\app.js:8795:            if (qaRecorder.state !== "inactive") {
+  frontend\assets\app.js:8796:                qaRecorder.stop();
+  frontend\assets\app.js:8797:            }
+  frontend\assets\app.js:8798:        } catch (_) {}
+  frontend\assets\app.js:8799:    }
+  frontend\assets\app.js:8800:
+  frontend\assets\app.js:8801:    qaRecorder = null;
+> frontend\assets\app.js:8802:    qaAudioChunks = [];
+  frontend\assets\app.js:8803:
+  frontend\assets\app.js:8804:    if (qaMicrophoneStream) {
+  frontend\assets\app.js:8805:        qaMicrophoneStream.getTracks().forEach(track => track.stop());
+  frontend\assets\app.js:8806:        qaMicrophoneStream = null;
+  frontend\assets\app.js:8807:    }
+  frontend\assets\app.js:8808:
+  frontend\assets\app.js:8809:    if (qaQuestionInput) {
+  frontend\assets\app.js:8810:        qaQuestionInput.value = "";
+  frontend\assets\app.js:8811:    }
+  frontend\assets\app.js:8812:
+  frontend\assets\app.js:8813:    if (qaAnswer) {
+  frontend\assets\app.js:8814:        qaAnswer.textContent = "";
+  frontend\assets\app.js:8998:            MediaRecorder.isTypeSupported(type)
+  frontend\assets\app.js:8999:        );
+  frontend\assets\app.js:9000:
+  frontend\assets\app.js:9001:        qaRecorder = selectedMime
+  frontend\assets\app.js:9002:            ? new MediaRecorder(qaMicrophoneStream, { mimeType: selectedMime })
+  frontend\assets\app.js:9003:            : new MediaRecorder(qaMicrophoneStream);
+  frontend\assets\app.js:9004:
+  frontend\assets\app.js:9005:        const activeRecorder = qaRecorder;
+> frontend\assets\app.js:9006:        qaAudioChunks = [];
+  frontend\assets\app.js:9007:
+  frontend\assets\app.js:9008:        activeRecorder.ondataavailable = event => {
+  frontend\assets\app.js:9009:            if (event.data && event.data.size > 0) {
+> frontend\assets\app.js:9010:                qaAudioChunks.push(event.data);
+  frontend\assets\app.js:9011:            }
+  frontend\assets\app.js:9012:        };
+  frontend\assets\app.js:9013:
+> frontend\assets\app.js:9014:        activeRecorder.onerror = event => {
+  frontend\assets\app.js:9015:            if (qaStatus && voiceEpoch === qaVoiceEpoch) {
+  frontend\assets\app.js:9016:                qaStatus.textContent =
+  frontend\assets\app.js:9017:                    event.error?.message || "An error occurred while recording the voice question.";
+  frontend\assets\app.js:9018:            }
+  frontend\assets\app.js:9019:        };
+  frontend\assets\app.js:9020:
+  frontend\assets\app.js:9021:        activeRecorder.onstop = async () => {
+> frontend\assets\app.js:9022:            const recordedChunks = qaAudioChunks.slice();
+  frontend\assets\app.js:9023:            const recordedType = activeRecorder.mimeType || "audio/webm";
+  frontend\assets\app.js:9024:
+  frontend\assets\app.js:9025:            if (qaRecorder === activeRecorder) {
+  frontend\assets\app.js:9026:                qaRecorder = null;
+  frontend\assets\app.js:9027:            }
+  frontend\assets\app.js:9028:
+  frontend\assets\app.js:9029:            if (qaMicrophoneStream) {
+  frontend\assets\app.js:9030:                qaMicrophoneStream.getTracks().forEach(track => track.stop());
+  frontend\assets\app.js:9031:                qaMicrophoneStream = null;
+  frontend\assets\app.js:9032:            }
+  frontend\assets\app.js:9033:
+> frontend\assets\app.js:9034:            qaAudioChunks = [];
+  frontend\assets\app.js:9035:
+  frontend\assets\app.js:9036:            if (voiceEpoch !== qaVoiceEpoch) {
+  frontend\assets\app.js:9037:                return;
+  frontend\assets\app.js:9038:            }
+  frontend\assets\app.js:9039:
+  frontend\assets\app.js:9040:            const audioBlob = new Blob(recordedChunks, { type: recordedType });
+  frontend\assets\app.js:9041:
+  frontend\assets\app.js:9042:            if (!audioBlob.size) {
+  frontend\assets\app.js:9043:                qaBusy = false;
+  frontend\assets\app.js:9044:                if (qaStatus) qaStatus.textContent = "No audio was captured. Record your question again.";
+  frontend\assets\app.js:9045:                updateTranscriptQaControls();
+  frontend\assets\app.js:9046:                return;
+  frontend\assets\app.js:9116:            updateTranscriptQaControls();
+  frontend\assets\app.js:9117:        }
+  frontend\assets\app.js:9118:    }
+  frontend\assets\app.js:9119:}
+  frontend\assets\app.js:9120:
+  frontend\assets\app.js:9121:
+  frontend\assets\app.js:9122:function stopTranscriptQuestionRecording() {
+  frontend\assets\app.js:9123:    if (qaRecorder && qaRecorder.state === "recording") {
+> frontend\assets\app.js:9124:        if (qaStatus) qaStatus.textContent = "Stopping voice question recording...";
+  frontend\assets\app.js:9125:        qaRecorder.stop();
+  frontend\assets\app.js:9126:        updateTranscriptQaControls();
+  frontend\assets\app.js:9127:    }
+  frontend\assets\app.js:9128:}
+  frontend\assets\app.js:9129:
+  frontend\assets\app.js:9130:
+  frontend\assets\app.js:9131:if (qaQuestionInput) {
+  frontend\assets\app.js:9132:    qaQuestionInput.addEventListener("input", updateTranscriptQaControls);
+  frontend\assets\app.js:9133:}
+  frontend\assets\app.js:9134:
+  frontend\assets\app.js:9135:if (qaAskBtn) {
+  frontend\assets\app.js:9136:    qaAskBtn.addEventListener("click", askTranscriptQuestion);
+
+

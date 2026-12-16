@@ -1,0 +1,1 @@
+{"question":"Why are word embeddings represented as vectors?","transcript":"Word embeddings are numerical representations of words in a continuous vector space. They capture semantic relationships between words. Similar words are positioned closer together in the embedding space."}

@@ -54,6 +54,10 @@ import mimetypes
 
 from pathlib import Path
 
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+
 from typing import Any, List, Optional
 
 from urllib.parse import quote
@@ -92,6 +96,8 @@ from meeting_websocket import (
 
 from meeting_intelligence import (
 
+    generate_transcript_answer_qwen,
+
     generate_meeting_summary,
 
     generate_meeting_summary_qwen,
@@ -122,10 +128,6 @@ import interview_database as interview_db
 # (interview_routes.py, /api/interview/*) and BharatAI Qwen evaluation
 # (interview_analysis.py). interview_analysis reads its settings from the
 # environment at import time, so .env is loaded first.
-
-from dotenv import load_dotenv
-
-load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 from interview_routes import interview_router
 
@@ -341,6 +343,11 @@ class MindMapRequest(BaseModel):
     # Supported values: the keys of LLM_MODELS ("mistral", "qwen").
 
     model: str = "mistral"
+class TranscriptQuestionRequest(BaseModel):
+
+    transcript: str
+
+    question: str
 
 # Fields the meeting-intelligence editor
 
@@ -2639,7 +2646,191 @@ async def save_consultation_prescription(
     )
     return {"success": True, "prescription": _prescription_payload(saved)}
 
+# ============================================================
+# TRANSCRIPT QUESTION AND ANSWER
+# ============================================================
 
+@app.post("/api/meeting/ask")
+async def ask_transcript_question(
+    request: TranscriptQuestionRequest,
+    http_request: Request,
+):
+    """
+    Answer a question using only the current transcript.
+
+    Q&A is temporary:
+    - No meeting row is created.
+    - No question or answer is saved.
+    - No meeting_results entry is created.
+    """
+
+    auth.require_user(http_request)
+
+    transcript = (request.transcript or "").strip()
+    question = (request.question or "").strip()
+
+    if not transcript:
+        raise HTTPException(
+            status_code=400,
+            detail="Transcript is empty.",
+        )
+
+    if not question:
+        raise HTTPException(
+            status_code=400,
+            detail="Please enter a question.",
+        )
+
+    if len(question) > 2000:
+        raise HTTPException(
+            status_code=400,
+            detail="Question must not exceed 2000 characters.",
+        )
+
+    try:
+        result = await run_in_threadpool(
+            generate_transcript_answer_qwen,
+            transcript,
+            question,
+        )
+
+        return {
+            "success": True,
+            "model": QWEN_MODEL,
+            "status": result["status"],
+            "answer": result["answer"],
+            "evidence": result["evidence"],
+        }
+
+    except Exception as exc:
+        logger.exception("Transcript Q&A failed.")
+
+        raise HTTPException(
+            status_code=502,
+            detail=f"Transcript question answering failed: {exc}",
+        )
+
+# ============================================================
+# VOICE QUESTION TRANSCRIPTION
+# ============================================================
+
+@app.post("/api/meeting/transcribe-question")
+async def transcribe_voice_question(
+    request: Request,
+    audio: UploadFile = File(...),
+):
+    """
+    Transcribe a short voice question using the existing Parrotlet model.
+
+    This endpoint does not create a meeting or save audio/transcripts
+    to meeting history.
+    """
+
+    auth.require_user(request)
+
+    allowed_extensions = {
+        ".webm",
+        ".ogg",
+        ".wav",
+        ".mp3",
+        ".m4a",
+        ".mp4",
+        ".mpeg",
+        ".opus",
+        ".aac",
+        ".flac",
+    }
+
+    original_name = audio.filename or "question.webm"
+    suffix = Path(original_name).suffix.lower()
+
+    if suffix not in allowed_extensions:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported voice-question audio format.",
+        )
+
+    question_id = uuid.uuid4().hex
+
+    audio_path = RECORDINGS_DIR / f"question_{question_id}{suffix}"
+    normalized_path = RECORDINGS_DIR / f"question_{question_id}_normalized.wav"
+
+    max_bytes = 10 * 1024 * 1024
+    total_bytes = 0
+
+    try:
+        with audio_path.open("wb") as output:
+
+            while True:
+                chunk = await audio.read(256 * 1024)
+
+                if not chunk:
+                    break
+
+                total_bytes += len(chunk)
+
+                if total_bytes > max_bytes:
+                    raise HTTPException(
+                        status_code=413,
+                        detail="Voice question audio must not exceed 10 MB.",
+                    )
+
+                output.write(chunk)
+
+        if total_bytes == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Voice question audio is empty.",
+            )
+
+        await run_in_threadpool(
+            normalize_audio,
+            audio_path,
+            normalized_path,
+        )
+
+        transcription = await run_in_threadpool(
+            transcribe_audio,
+            str(normalized_path),
+        )
+
+        if not isinstance(transcription, dict):
+            raise RuntimeError(
+                "Parrotlet returned an invalid transcription result."
+            )
+
+        recognized_text = (
+            transcription.get("text") or ""
+        ).strip()
+
+        return {
+            "success": True,
+            "transcript": recognized_text,
+            "speech_model": MODEL_NAME,
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as exc:
+        logger.exception("Voice question transcription failed.")
+
+        raise HTTPException(
+            status_code=500,
+            detail=f"Voice question transcription failed: {exc}",
+        )
+
+    finally:
+        await audio.close()
+
+        for path in (audio_path, normalized_path):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                logger.warning(
+                    "Could not remove temporary voice-question file: %s",
+                    path,
+                )
 # ============================================================
 
 # CREATE SUMMARY

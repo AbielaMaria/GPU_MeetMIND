@@ -1,4 +1,4 @@
-(function () {
+﻿(function () {
 
     var STORAGE_KEY =
         "meetmind-theme";
@@ -172,7 +172,7 @@ const recordingPlayer = (() => {
         }
 
         return audio.source === "upload"
-            ? "Uploaded" + (audio.originalFilename ? " · " + audio.originalFilename : "")
+            ? "Uploaded" + (audio.originalFilename ? " Â· " + audio.originalFilename : "")
             : "Live recording";
     }
 
@@ -230,7 +230,7 @@ const recordingPlayer = (() => {
                                 : "Meeting recording",
                     meta:
                         parts.length
-                            ? parts.join(" · ")
+                            ? parts.join(" Â· ")
                             : "Saved with this " + (consultation ? "consultation" : interview ? "interview" : "meeting"),
                     downloadName:
                         (consultation ? "consultation_" : interview ? "interview_" : "meeting_") + id
@@ -287,6 +287,9 @@ window.meetmindHistory = {
 
         sessionEpoch++;
 
+        // Clear Q&A from the previously selected recording.
+        resetTranscriptQa();
+
         clearReportReady();
 
         clearReportSelection();
@@ -303,6 +306,9 @@ window.meetmindHistory = {
         renderTranscript(
             transcript
         );
+
+        // Enable Q&A only when this consultation has a transcript.
+        setTranscriptQaAvailability(Boolean(transcript));
 
         resetTranscriptSearch();
 
@@ -330,9 +336,13 @@ window.meetmindHistory = {
         );
     },
 
+
     loadInterview: function (interview) {
 
         sessionEpoch++;
+
+        // Clear Q&A from the previously selected recording.
+        resetTranscriptQa();
 
         clearReportReady();
 
@@ -350,6 +360,9 @@ window.meetmindHistory = {
         renderTranscript(
             transcript
         );
+
+        // Enable Q&A only when this interview has a transcript.
+        setTranscriptQaAvailability(Boolean(transcript));
 
         resetTranscriptSearch();
 
@@ -377,9 +390,13 @@ window.meetmindHistory = {
         );
     },
 
+
     load: function (meeting) {
 
         sessionEpoch++;
+
+        // Clear Q&A from the previously selected recording.
+        resetTranscriptQa();
 
         clearReportReady();
 
@@ -397,6 +414,9 @@ window.meetmindHistory = {
         renderTranscript(
             transcript
         );
+
+        // Enable Q&A only when this meeting has a transcript.
+        setTranscriptQaAvailability(Boolean(transcript));
 
         resetTranscriptSearch();
 
@@ -493,9 +513,13 @@ window.meetmindHistory = {
         );
     },
 
+
     reset: function () {
 
         sessionEpoch++;
+
+        // Clear Q&A and disable its controls when leaving history.
+        resetTranscriptQa();
 
         clearReportReady();
 
@@ -539,10 +563,12 @@ window.meetmindHistory = {
         );
     },
 
+
     isBusy: function () {
 
         return isRecording;
     },
+
 
     isGenerating: function () {
 
@@ -552,4 +578,6 @@ window.meetmindHistory = {
             ||
             !!(window.meetmindInterview && window.meetmindInterview.isGenerating());
     }
+
 };
+

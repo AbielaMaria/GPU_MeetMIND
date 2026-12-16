@@ -217,6 +217,83 @@ const fullReportHint =
     );
 
 
+// Transcript-grounded Q&A controls. These are optional until the Q&A
+// panel is added to index.html, so the rest of the application remains safe.
+const qaQuestionInput = document.getElementById("qaQuestionInput");
+const qaAskBtn = document.getElementById("qaAskBtn");
+const qaRecordBtn = document.getElementById("qaRecordBtn");
+const qaStopBtn = document.getElementById("qaStopBtn");
+const qaStatus = document.getElementById("qaStatus");
+const qaResult = document.getElementById("qaResult");
+const qaAnswer = document.getElementById("qaAnswer");
+const qaEvidence = document.getElementById("qaEvidence");
+
+let transcriptQaEnabled = false;
+let qaBusy = false;
+let qaRequestEpoch = 0;
+let qaVoiceEpoch = 0;
+let qaRecorder = null;
+let qaMicrophoneStream = null;
+let qaAudioChunks = [];
+
+
+/*
+ * BROWSER DETECTION AND RECORDING COMPATIBILITY
+ *
+ * Firefox cannot capture meeting-tab audio through getDisplayMedia(),
+ * so live online meeting capture is blocked there. Microphone
+ * (offline) recording and audio-file upload are unaffected.
+ * Names are prefixed with "vidatha" to avoid clashing with globals
+ * declared in other scripts on the page.
+ */
+function vidathaDetectBrowser() {
+    const ua = navigator.userAgent || "";
+    const brands =
+        (navigator.userAgentData && navigator.userAgentData.brands) || [];
+    const hasBrand = name =>
+        brands.some(entry => entry && entry.brand === name);
+
+    // Edge first: its user agent also contains "Chrome/".
+    if (hasBrand("Microsoft Edge") || /\b(Edg|EdgA|EdgiOS|Edge)\//.test(ua)) {
+        return "edge";
+    }
+
+    if (/\b(Firefox|FxiOS)\//.test(ua)) {
+        return "firefox";
+    }
+
+    // Chromium/WebKit browsers that are not Chrome or Edge.
+    if (/\b(OPR|OPT|Opera|Vivaldi|YaBrowser|SamsungBrowser|UCBrowser)\//.test(ua)) {
+        return "other";
+    }
+
+    if (hasBrand("Google Chrome")) {
+        return "chrome";
+    }
+
+    // Older Chromium builds without User-Agent Client Hints.
+    if (!brands.length && /\b(Chrome|CriOS)\//.test(ua)) {
+        return "chrome";
+    }
+
+    return "other";
+}
+
+const vidathaBrowser = vidathaDetectBrowser();
+
+const vidathaLiveMeetingCaptureBlocked = vidathaBrowser === "firefox";
+
+const browserCompatibilityNotice =
+    document.getElementById(
+        "browserCompatibilityNotice"
+    );
+
+if (browserCompatibilityNotice) {
+    browserCompatibilityNotice.hidden =
+        vidathaBrowser !== "firefox";
+}
+
+
 function log(message) {
 
     const now =
@@ -940,8 +1017,7 @@ async function reconnectWebSocket() {
         ) {
 
             websocket.send(
-                JSON.stringify({
-                    command: "stop"
+                JSON.stringify({command: "stop"
                 })
             );
 
@@ -1060,6 +1136,8 @@ function handleServerMessage(
 
         case "processing_started":
 
+            setTranscriptQaAvailability(false);
+
             setStatus(
                 "Recording complete. Transcribing with Parrotlet..."
             );
@@ -1141,6 +1219,8 @@ function handleServerMessage(
 
             resetTranscriptSearch();
 
+            setTranscriptQaAvailability(Boolean(transcript));
+
             updateGenerateButton();
 
             recordBtn.disabled =
@@ -1212,6 +1292,8 @@ function handleServerMessage(
 
             resetTranscriptSearch();
 
+            setTranscriptQaAvailability(Boolean(transcript));
+
             {
                 const slot =
                     slotForModel(
@@ -1269,6 +1351,8 @@ function handleServerMessage(
 
             recordBtn.disabled =
                 false;
+
+            setTranscriptQaAvailability(Boolean(transcript));
 
             break;
 
@@ -1940,8 +2024,7 @@ function dropdownItem(
 ) {
 
     const item =
-        document.createElement(
-            "button"
+        document.createElement("button"
         );
 
     item.type =
@@ -2939,9 +3022,7 @@ function renderIntelligence(
 
                 html +=
                     `
-                    <div class="item">
-
-                        <strong
+                    <div class="item"><strong
                             class="editable-field"
                             contenteditable="true"
                             spellcheck="true"
@@ -3335,7 +3416,7 @@ function setupSummaryEditor(
                 const value =
                     field.innerText
                         .replace(
-                            / /g,
+                            / /g,
                             " "
                         )
                         .trim();
@@ -3881,6 +3962,8 @@ async function startRecording() {
     currentMeetingId = null;
     currentMeetingDuration = null;
 
+    resetTranscriptQa();
+
     startNewSession();
     updateGenerateButton();
 
@@ -3899,6 +3982,7 @@ async function startRecording() {
         let sharedRemoteAudioAvailable = false;
 
         const canShareScreenAudio = Boolean(
+            !vidathaLiveMeetingCaptureBlocked &&
             navigator.mediaDevices &&
             typeof navigator.mediaDevices.getDisplayMedia === "function"
         );
@@ -3939,8 +4023,7 @@ async function startRecording() {
                     "Vidatha can continue using your microphone, but other " +
                     "participants' voices may be missing from the transcript.";
 
-                const continueMicOnly = window.MeetMindDialog
-                    ? await window.MeetMindDialog.confirm({
+                const continueMicOnly = window.MeetMindDialog? await window.MeetMindDialog.confirm({
                         title: "Meeting Audio Not Shared",
                         message: noAudioMessage,
                         items: [
@@ -4000,13 +4083,24 @@ async function startRecording() {
             meetTabStream = null;
             sharedRemoteAudioAvailable = false;
 
-            setStatus(
-                "Screen sharing is unavailable. Requesting microphone permission..."
-            );
+            if (vidathaLiveMeetingCaptureBlocked) {
+                setStatus(
+                    "Live online meeting recording is not supported in Firefox. " +
+                    "Requesting microphone permission for offline recording..."
+                );
 
-            log(
-                "Display audio sharing is unsupported. Using microphone-only recording."
-            );
+                log(
+                    "Firefox detected. Live online meeting capture is disabled. Using microphone-only recording."
+                );
+            } else {
+                setStatus(
+                    "Screen sharing is unavailable. Requesting microphone permission..."
+                );
+
+                log(
+                    "Display audio sharing is unsupported. Using microphone-only recording."
+                );
+            }
         }
 
         /*
@@ -4221,6 +4315,12 @@ async function startRecording() {
                 "Recording started with microphone and remote audio: " +
                 remoteSourceLabel
             );
+        } else if (vidathaLiveMeetingCaptureBlocked) {
+            setStatus(
+                "Recording microphone only (offline meeting). Live online meeting audio is not captured in Firefox."
+            );
+
+            log("Recording started in microphone-only mode (Firefox).");
         } else {
             setStatus(
                 "Recording microphone only. Other participants' voices may be missing."
@@ -4403,6 +4503,8 @@ function cancelRecording() {
 
         return;
     }
+
+    resetTranscriptQa();
 
     isRecording =
         false;
@@ -5155,7 +5257,7 @@ function collectEditedMindMap(
             const value =
                 field.innerText
                     .replace(
-                        / /g,
+                        / /g,
                         " "
                     )
                     .trim();
@@ -5922,8 +6024,7 @@ function sanitizeFilename(
             /\s+/g,
             "_"
         )
-        .slice(
-            0,
+        .slice(0,
             100
         );
 }
@@ -6922,8 +7023,7 @@ function refreshReportBuilder() {
 
                 reportRows.set(
                     key,
-                    entry
-                );
+                    entry);
             }
 
             if (
@@ -7922,8 +8022,7 @@ async function downloadFullReport(
                 )
             );
 
-    if (
-        fullReportBusy
+    if (fullReportBusy
     ) {
 
         return;
@@ -8353,6 +8452,7 @@ async function uploadExistingRecording(file) {
     clearReportReady();
     clearReportSelection();
     transcript = "";
+    resetTranscriptQa();
     currentMeetingId = null;
     currentMeetingDuration = null;
     startNewSession();
@@ -8414,6 +8514,7 @@ async function uploadExistingRecording(file) {
 
         renderTranscript(transcript);
         resetTranscriptSearch();
+        setTranscriptQaAvailability(Boolean(transcript));
         updateGenerateButton();
 
         if (currentMeetingDuration !== null) {
@@ -8629,6 +8730,422 @@ document.addEventListener(
         }
     }
 );
+
+
+/* ============================================================
+   TRANSCRIPT QUESTION & ANSWER
+   Questions and answers are kept in the current page only.
+   They are never written to meeting history or the database.
+============================================================ */
+
+function updateTranscriptQaControls() {
+    if (!qaQuestionInput || !qaAskBtn || !qaRecordBtn || !qaStopBtn) {
+        return;
+    }
+
+    const hasTranscript = transcriptQaEnabled && Boolean(transcript.trim());
+    const recordingQuestion = Boolean(
+        qaRecorder && qaRecorder.state === "recording"
+    );
+
+    qaQuestionInput.disabled = !hasTranscript || qaBusy || recordingQuestion;
+    qaAskBtn.disabled =
+        !hasTranscript ||
+        qaBusy ||
+        !qaQuestionInput.value.trim() ||
+        recordingQuestion;
+
+    qaRecordBtn.disabled =
+        !hasTranscript ||
+        qaBusy ||
+        recordingQuestion ||
+        typeof MediaRecorder === "undefined" ||
+        !navigator.mediaDevices ||
+        typeof navigator.mediaDevices.getUserMedia !== "function";
+
+    qaStopBtn.disabled = !recordingQuestion;
+}
+
+
+function setTranscriptQaAvailability(enabled) {
+    transcriptQaEnabled = Boolean(enabled && transcript.trim());
+
+    if (qaStatus && !transcriptQaEnabled && !qaBusy) {
+        qaStatus.textContent =
+            "Transcript Q&A will be available after a complete transcript is received.";
+    }
+
+    updateTranscriptQaControls();
+}
+
+
+function resetTranscriptQa() {
+    // Invalidate any answer or voice-transcription request still in flight.
+    qaRequestEpoch++;
+    qaVoiceEpoch++;
+    transcriptQaEnabled = false;
+    qaBusy = false;
+
+    if (qaRecorder) {
+        qaRecorder.ondataavailable = null;
+        qaRecorder.onerror = null;
+        qaRecorder.onstop = null;
+
+        try {
+            if (qaRecorder.state !== "inactive") {
+                qaRecorder.stop();
+            }
+        } catch (_) {}
+    }
+
+    qaRecorder = null;
+    qaAudioChunks = [];
+
+    if (qaMicrophoneStream) {
+        qaMicrophoneStream.getTracks().forEach(track => track.stop());
+        qaMicrophoneStream = null;
+    }
+
+    if (qaQuestionInput) {
+        qaQuestionInput.value = "";
+    }
+
+    if (qaAnswer) {
+        qaAnswer.textContent = "";
+    }
+
+    if (qaEvidence) {
+        qaEvidence.replaceChildren();
+    }
+
+    if (qaResult) {
+        qaResult.classList.remove("visible");
+        qaResult.hidden = true;
+    }
+
+    if (qaStatus) {
+        qaStatus.textContent =
+            "Transcript Q&A will be available after a complete transcript is received.";
+        qaStatus.removeAttribute("data-status");
+    }
+
+    updateTranscriptQaControls();
+}
+
+
+function renderTranscriptQaAnswer(data) {
+    if (!qaResult || !qaAnswer || !qaEvidence || !qaStatus) {
+        return;
+    }
+
+    const allowedStatuses = ["answered", "partial", "not_found"];
+    const status = allowedStatuses.includes(data.status)
+        ? data.status
+        : "not_found";
+
+    qaStatus.textContent =
+        status === "answered"
+            ? "Answer found in the transcript."
+            : status === "partial"
+                ? "Partial answer — the transcript contains limited supporting information."
+                : "No supporting answer was found in this transcript.";
+    qaStatus.dataset.status = status;
+
+    qaAnswer.textContent =
+        typeof data.answer === "string" && data.answer.trim()
+            ? data.answer.trim()
+            : "The transcript does not contain enough information to answer this question.";
+
+    qaEvidence.replaceChildren();
+
+    const evidenceItems = Array.isArray(data.evidence) ? data.evidence : [];
+
+    evidenceItems.forEach(item => {
+        const excerpt = typeof item === "string"
+            ? item
+            : item && typeof item === "object"
+                ? (item.excerpt || item.quote || item.text || "")
+                : "";
+
+        if (!String(excerpt).trim()) {
+            return;
+        }
+
+        const listItem = document.createElement("li");
+        listItem.textContent = String(excerpt).trim();
+        qaEvidence.appendChild(listItem);
+    });
+
+    qaResult.hidden = false;
+    qaResult.classList.add("visible");
+}
+
+
+async function askTranscriptQuestion() {
+    if (!transcriptQaEnabled || !transcript.trim()) {
+        setTranscriptQaAvailability(false);
+        return;
+    }
+
+    const question = qaQuestionInput ? qaQuestionInput.value.trim() : "";
+
+    if (!question) {
+        if (qaStatus) qaStatus.textContent = "Enter a question before clicking Ask.";
+        updateTranscriptQaControls();
+        return;
+    }
+
+    if (question.length > 2000) {
+        if (qaStatus) qaStatus.textContent = "Keep the question within 2,000 characters.";
+        return;
+    }
+
+    const requestEpoch = ++qaRequestEpoch;
+    const transcriptSnapshot = transcript;
+    qaBusy = true;
+
+    if (qaStatus) {
+        qaStatus.textContent = "Searching the current transcript for an evidence-based answer...";
+        qaStatus.removeAttribute("data-status");
+    }
+
+    if (qaResult) qaResult.hidden = true;
+    updateTranscriptQaControls();
+
+    try {
+        const response = await fetch("/api/meeting/ask", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "same-origin",
+            body: JSON.stringify({
+                transcript: transcriptSnapshot,
+                question
+            })
+        });
+
+        let data = {};
+        try {
+            data = await response.json();
+        } catch (_) {}
+
+        if (requestEpoch !== qaRequestEpoch || transcriptSnapshot !== transcript) {
+            return;
+        }
+
+        if (!response.ok || data.success === false) {
+            throw new Error(
+                data.detail || data.message || `Question answering failed (HTTP ${response.status}).`
+            );
+        }
+
+        renderTranscriptQaAnswer(data);
+    } catch (error) {
+        if (requestEpoch === qaRequestEpoch) {
+            if (qaStatus) {
+                qaStatus.textContent = error.message || "Could not answer this question.";
+                qaStatus.dataset.status = "error";
+            }
+            if (qaResult) qaResult.hidden = false;
+            if (qaAnswer) qaAnswer.textContent = "The question could not be processed. Please try again.";
+            if (qaEvidence) qaEvidence.replaceChildren();
+        }
+    } finally {
+        if (requestEpoch === qaRequestEpoch) {
+            qaBusy = false;
+            updateTranscriptQaControls();
+        }
+    }
+}
+
+
+async function startTranscriptQuestionRecording() {
+    if (!transcriptQaEnabled || qaBusy || qaRecorder) {
+        return;
+    }
+
+    if (
+        typeof MediaRecorder === "undefined" ||
+        !navigator.mediaDevices ||
+        typeof navigator.mediaDevices.getUserMedia !== "function"
+    ) {
+        if (qaStatus) qaStatus.textContent = "Voice question recording is not supported by this browser.";
+        return;
+    }
+
+    const voiceEpoch = ++qaVoiceEpoch;
+    qaBusy = true;
+    if (qaStatus) qaStatus.textContent = "Requesting microphone access for your question...";
+    updateTranscriptQaControls();
+
+    try {
+        qaMicrophoneStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+        if (voiceEpoch !== qaVoiceEpoch || !transcriptQaEnabled) {
+            qaMicrophoneStream.getTracks().forEach(track => track.stop());
+            qaMicrophoneStream = null;
+            return;
+        }
+
+        const mimeCandidates = [
+            "audio/webm;codecs=opus",
+            "audio/ogg;codecs=opus",
+            "audio/webm",
+            "audio/ogg"
+        ];
+
+        const selectedMime = mimeCandidates.find(type =>
+            typeof MediaRecorder.isTypeSupported !== "function" ||
+            MediaRecorder.isTypeSupported(type)
+        );
+
+        qaRecorder = selectedMime
+            ? new MediaRecorder(qaMicrophoneStream, { mimeType: selectedMime })
+            : new MediaRecorder(qaMicrophoneStream);
+
+        const activeRecorder = qaRecorder;
+        qaAudioChunks = [];
+
+        activeRecorder.ondataavailable = event => {
+            if (event.data && event.data.size > 0) {
+                qaAudioChunks.push(event.data);
+            }
+        };
+
+        activeRecorder.onerror = event => {
+            if (qaStatus && voiceEpoch === qaVoiceEpoch) {
+                qaStatus.textContent =
+                    event.error?.message || "An error occurred while recording the voice question.";
+            }
+        };
+
+        activeRecorder.onstop = async () => {
+            const recordedChunks = qaAudioChunks.slice();
+            const recordedType = activeRecorder.mimeType || "audio/webm";
+
+            if (qaRecorder === activeRecorder) {
+                qaRecorder = null;
+            }
+
+            if (qaMicrophoneStream) {
+                qaMicrophoneStream.getTracks().forEach(track => track.stop());
+                qaMicrophoneStream = null;
+            }
+
+            qaAudioChunks = [];
+
+            if (voiceEpoch !== qaVoiceEpoch) {
+                return;
+            }
+
+            const audioBlob = new Blob(recordedChunks, { type: recordedType });
+
+            if (!audioBlob.size) {
+                qaBusy = false;
+                if (qaStatus) qaStatus.textContent = "No audio was captured. Record your question again.";
+                updateTranscriptQaControls();
+                return;
+            }
+
+            const extension = recordedType.includes("ogg") ? "ogg" : "webm";
+            const formData = new FormData();
+            formData.append("audio", audioBlob, `question.${extension}`);
+
+            const requestEpoch = ++qaRequestEpoch;
+            if (qaStatus) qaStatus.textContent = "Transcribing your voice question with Parrotlet...";
+            updateTranscriptQaControls();
+
+            try {
+                const response = await fetch("/api/meeting/transcribe-question", {
+                    method: "POST",
+                    body: formData,
+                    credentials: "same-origin"
+                });
+
+                let data = {};
+                try {
+                    data = await response.json();
+                } catch (_) {}
+
+                if (requestEpoch !== qaRequestEpoch || voiceEpoch !== qaVoiceEpoch) {
+                    return;
+                }
+
+                if (!response.ok || data.success === false) {
+                    throw new Error(
+                        data.detail || data.message || `Voice transcription failed (HTTP ${response.status}).`
+                    );
+                }
+
+                const recognizedText = String(
+                    data.text || data.transcript || data.recognized_text || ""
+                ).trim();
+
+                if (!recognizedText) {
+                    if (qaStatus) qaStatus.textContent = "No speech was recognized. Record your question again.";
+                } else {
+                    qaQuestionInput.value = recognizedText;
+                    if (qaStatus) {
+                        qaStatus.textContent =
+                            "Voice question transcribed. Review or edit the text, then click Ask.";
+                    }
+                }
+            } catch (error) {
+                if (requestEpoch === qaRequestEpoch && voiceEpoch === qaVoiceEpoch) {
+                    if (qaStatus) qaStatus.textContent = error.message || "Could not transcribe the voice question.";
+                }
+            } finally {
+                if (requestEpoch === qaRequestEpoch && voiceEpoch === qaVoiceEpoch) {
+                    qaBusy = false;
+                    updateTranscriptQaControls();
+                }
+            }
+        };
+
+        activeRecorder.start();
+        if (qaStatus) qaStatus.textContent = "Recording your question. Click Stop when you finish speaking.";
+        updateTranscriptQaControls();
+    } catch (error) {
+        if (voiceEpoch === qaVoiceEpoch) {
+            qaBusy = false;
+            if (qaMicrophoneStream) {
+                qaMicrophoneStream.getTracks().forEach(track => track.stop());
+                qaMicrophoneStream = null;
+            }
+            qaRecorder = null;
+            if (qaStatus) qaStatus.textContent = error.message || "Could not start voice question recording.";
+            updateTranscriptQaControls();
+        }
+    }
+}
+
+
+function stopTranscriptQuestionRecording() {
+    if (qaRecorder && qaRecorder.state === "recording") {
+        if (qaStatus) qaStatus.textContent = "Stopping voice question recording...";
+        qaRecorder.stop();
+        updateTranscriptQaControls();
+    }
+}
+
+
+if (qaQuestionInput) {
+    qaQuestionInput.addEventListener("input", updateTranscriptQaControls);
+}
+
+if (qaAskBtn) {
+    qaAskBtn.addEventListener("click", askTranscriptQuestion);
+}
+
+if (qaRecordBtn) {
+    qaRecordBtn.addEventListener("click", startTranscriptQuestionRecording);
+}
+
+if (qaStopBtn) {
+    qaStopBtn.addEventListener("click", stopTranscriptQuestionRecording);
+}
+
+
+resetTranscriptQa();
 
 
 FALLBACK_MODELS.forEach(
