@@ -50,6 +50,17 @@ let currentMeetingDuration = null;
 
 let sessionEpoch = 0;
 
+/*
+ * VERIFIED-UPLOAD MODE
+ * true : audio is saved to IndexedDB while recording and uploaded over HTTP
+ *        after Stop (verified by the server, then transcribed). Recording
+ *        works with no network and nothing is held in memory.
+ * false: the original live WebSocket stream (Stage 1 backup still runs).
+ * Needs /api/recordings/* on the backend (recording_uploads.py).
+ */
+const VIDATHA_VERIFIED_UPLOAD = false;
+let recordingUsesUpload = false;
+
 let searchMatches = [];
 
 let currentSearchIndex = -1;
@@ -1161,6 +1172,8 @@ function handleServerMessage(
 
 
         case "final_transcript":
+
+            localRecordingConfirm(data);
 
             transcript =
                 (
@@ -3948,6 +3961,117 @@ searchNextBtn.addEventListener(
 );
 
 
+/* ============================================================
+ * LOCAL AUDIO BACKUP (IndexedDB) - see vidatha-store.js
+ * The in-memory chunk array and WebSocket flow below are unchanged;
+ * these hooks keep a durable on-device copy of the same audio.
+ * Every hook is best-effort and never blocks or breaks recording.
+ * ============================================================ */
+
+async function localRecordingBegin(audioMode) {
+    if (!window.VidathaStore) return false;
+
+    let info = null;
+    try {
+        info = await VidathaStore.preflight();
+    } catch (error) {}
+
+    if (info && (info.level === "low" || info.level === "critical")) {
+        const freeMb = Math.round(info.available / (1024 * 1024));
+        const message =
+            "Only about " + freeMb + " MB of browser storage is free, enough for " +
+            "roughly " + info.minutesAvailable + " minutes of local audio backup. " +
+            "A longer recording may not be backed up on this device.";
+
+        const proceed = window.MeetMindDialog
+            ? await window.MeetMindDialog.confirm({
+                title: "Low Browser Storage",
+                message: message,
+                items: [
+                    "Record anyway.",
+                    "Cancel and free up browser storage first."
+                ],
+                confirmText: "Record anyway",
+                cancelText: "Cancel"
+            })
+            : window.confirm("Low Browser Storage\n\n" + message + "\n\nRecord anyway?");
+
+        if (!proceed) {
+            throw new Error(
+                "Recording cancelled because browser storage is low. " +
+                "Free up space and try again."
+            );
+        }
+    }
+
+    try {
+        const recordingId = await VidathaStore.beginRecording({
+            template: activeTemplate(),
+            audioMode: audioMode
+        });
+        log("Local audio backup started (recording " + recordingId + ").");
+        return true;
+    } catch (error) {
+        log("Local audio backup unavailable: " + (error.message || error));
+        setStatus(
+            "Warning: this browser could not start a local audio backup. " +
+            "Recording will continue without it."
+        );
+        return false;
+    }
+}
+
+function localRecordingEnd() {
+    if (!window.VidathaStore) return;
+    VidathaStore.endRecording().then(function(record) {
+        if (!record) return;
+        log(
+            "Local audio backup complete: " + record.chunkCount + " chunks, " +
+            (record.totalBytes / (1024 * 1024)).toFixed(1) + " MB (recording " +
+            record.recordingId + ")."
+        );
+    }).catch(function(error) {
+        log("Local audio backup could not be finalized: " + (error.message || error));
+    });
+}
+
+function localRecordingDiscard() {
+    if (!window.VidathaStore) return;
+    VidathaStore.discardCurrent().catch(function(error) {
+        log("Could not remove the local audio backup: " + (error.message || error));
+    });
+}
+
+/*
+ * The backend reports has_audio only after the recording is stored in
+ * SQLite. That is the confirmation that starts the 72-hour retention clock.
+ * Without it the local copy is kept.
+ */
+function localRecordingConfirm(data) {
+    if (!window.VidathaStore) return;
+    const recordingId = VidathaStore.pendingVerificationId();
+    if (!recordingId) return;
+
+    const backendId =
+        data.saved_meeting_id || data.consultation_id || data.interview_id || null;
+
+    if (data.has_audio && backendId) {
+        VidathaStore.markVerified(recordingId, {
+            template: data.template || "meeting",
+            backendId: backendId
+        }).then(function() {
+            log("Backend confirmed the recording. Local copy kept for 72 hours.");
+        }).catch(function(error) {
+            log("Could not update the local backup status: " + (error.message || error));
+        });
+    } else {
+        VidathaStore.markUploadFailed(recordingId, "backend_did_not_store_audio")
+            .then(function() {
+                log("Backend did not confirm audio storage. Local copy retained.");
+            }).catch(function() {});
+    }
+}
+
 async function startRecording() {
     if (isRecording) return;
 
@@ -4106,13 +4230,26 @@ async function startRecording() {
         /*
          * CONNECT TO BACKEND
          */
-        await openWebSocket();
+        recordingUsesUpload = false;
 
-        if (
-            !websocket ||
-            websocket.readyState !== WebSocket.OPEN
-        ) {
-            throw new Error("WebSocket connection failed.");
+        if (VIDATHA_VERIFIED_UPLOAD) {
+            /*
+             * Local backup first. If it starts, audio goes to IndexedDB and
+             * no live connection is needed. If this browser cannot store
+             * audio locally, fall back to the original WebSocket stream.
+             */
+            recordingUsesUpload = await localRecordingBegin("microphone");
+        }
+
+        if (!recordingUsesUpload) {
+            await openWebSocket();
+
+            if (
+                !websocket ||
+                websocket.readyState !== WebSocket.OPEN
+            ) {
+                throw new Error("WebSocket connection failed.");
+            }
         }
 
         /*
@@ -4258,9 +4395,16 @@ async function startRecording() {
 
             if (!pcmBuffer || !pcmBuffer.byteLength) return;
 
-            recordingPcmChunks.push(pcmBuffer.slice(0));
+            if (!recordingUsesUpload) {
+                recordingPcmChunks.push(pcmBuffer.slice(0));
+            }
+
+            if (window.VidathaStore) {
+                VidathaStore.appendPcm(pcmBuffer);
+            }
 
             if (
+                !recordingUsesUpload &&
                 websocket &&
                 websocket.readyState === WebSocket.OPEN &&
                 !connectionLost &&
@@ -4286,12 +4430,21 @@ async function startRecording() {
         recordingAudioMode = requestedAudioMode;
         recordingPcmChunks = [];
 
-        websocket.send(JSON.stringify({
-            command: "start",
-            template: activeTemplate(),
-            audio_mode: recordingAudioMode,
-            audio_sources: requestedAudioSources
-        }));
+        if (recordingUsesUpload) {
+            VidathaStore.updateCurrentMeta({
+                audioMode: requestedAudioMode,
+                audioSources: requestedAudioSources
+            });
+        } else {
+            await localRecordingBegin(requestedAudioMode);
+
+            websocket.send(JSON.stringify({
+                command: "start",
+                template: activeTemplate(),
+                audio_mode: recordingAudioMode,
+                audio_sources: requestedAudioSources
+            }));
+        }
 
         /*
          * UPDATE RECORDING UI
@@ -4305,6 +4458,10 @@ async function startRecording() {
         recordBtn.textContent = "Stop Recording";
         recordBtn.classList.add("recording");
         cancelRecordingBtn.hidden = false;
+
+        if (recordingUsesUpload) {
+            connectionEl.textContent = "Recording locally";
+        }
 
         if (remoteAudioAvailable) {
             setStatus(
@@ -4331,6 +4488,7 @@ async function startRecording() {
 
     } catch (error) {
         log(`Start error: ${error.message}`);
+        localRecordingDiscard();
 
         setStatus(
             error.message || "Could not start recording."
@@ -4432,6 +4590,11 @@ function stopRecording() {
     }
 
 
+    if (recordingUsesUpload) {
+        stopRecordingForUpload();
+        return;
+    }
+
     isRecording =
         false;
 
@@ -4461,6 +4624,7 @@ function stopRecording() {
         true;
 
     cleanupAudio();
+    localRecordingEnd();
 
 
     if (
@@ -4518,6 +4682,7 @@ function cancelRecording() {
     stopTimer();
 
     cleanupAudio();
+    localRecordingDiscard();
 
     if (
         reconnectTimer
@@ -8416,6 +8581,175 @@ document.addEventListener(
 );
 
 
+/*
+ * Shows a finished transcription (from the upload endpoint, or from a
+ * verified local recording) exactly the way an uploaded file is shown.
+ */
+function renderUploadedRecordingResult(data) {
+    transcript = (data.transcript || "").trim();
+    currentMeetingId = data.meeting_id || null;
+    currentMeetingDuration = Number(data.duration) || null;
+
+    if (data.template === "doctor") {
+        if (window.meetmindDoctor) {
+            window.meetmindDoctor.onTranscribed({ consultationId: data.consultation_id || null });
+        }
+        if (data.has_audio) recordingPlayer.show("consultation", data.consultation_id);
+    } else if (data.template === "interview") {
+        if (window.meetmindInterview) {
+            window.meetmindInterview.onTranscribed({ interviewId: data.interview_id || null });
+        }
+        if (data.has_audio) recordingPlayer.show("interview", data.interview_id);
+    } else if (data.has_audio) {
+        recordingPlayer.show("meeting", data.meeting_id);
+    }
+
+    renderTranscript(transcript);
+    resetTranscriptSearch();
+    setTranscriptQaAvailability(Boolean(transcript));
+    updateGenerateButton();
+
+    if (currentMeetingDuration !== null) {
+        const totalSeconds = Math.max(0, Math.floor(currentMeetingDuration));
+        const minutes = Math.floor(totalSeconds / 60).toString().padStart(2, "0");
+        const seconds = (totalSeconds % 60).toString().padStart(2, "0");
+        timerEl.textContent = `${minutes}:${seconds}`;
+    }
+
+    if (transcript) {
+        setStatus(transcriptReadyMessage(data.template));
+        log(`Upload transcription complete: ${transcript.length} transcript characters.`);
+        document.dispatchEvent(new CustomEvent("meetmind:results-changed", { detail: { meetingId: currentMeetingId } }));
+    } else {
+        setStatus("Transcription finished, but no speech was detected in this recording.");
+        log("Upload transcription finished with an empty transcript.");
+    }
+}
+
+/*
+ * VERIFIED-UPLOAD MODE: Stop.
+ * Finish the local copy, then upload it, have the server verify it, and
+ * transcribe it. No live connection is involved.
+ */
+function stopRecordingForUpload() {
+    isRecording = false;
+    recordingPaused = false;
+    stopTimer();
+
+    recordBtn.disabled = true;
+    recordBtn.textContent = "Start Recording";
+    recordBtn.classList.remove("recording");
+    cancelRecordingBtn.hidden = true;
+
+    setStatus("Recording stopped. Saving audio on this device...");
+    log("Stop requested (verified-upload mode).");
+
+    cleanupAudio();
+
+    VidathaStore.endRecording().then(function(record) {
+        if (!record) {
+            throw new Error("No local recording was found to upload.");
+        }
+
+        log(
+            "Local audio backup complete: " + record.chunkCount + " chunks, " +
+            (record.totalBytes / (1024 * 1024)).toFixed(1) + " MB (recording " +
+            record.recordingId + ")."
+        );
+
+        if (record.writeErrors) {
+            log(
+                "Warning: " + record.writeErrors + " audio segment(s) could not " +
+                "be saved locally. The recording may be incomplete."
+            );
+        }
+
+        return processLocalRecording(record.recordingId);
+    }).catch(function(error) {
+        setStatus(error.message || "Could not finish the recording.");
+        log("Stop error: " + (error.message || error));
+        recordBtn.disabled = false;
+        connectionEl.textContent = "Ready";
+    });
+}
+
+/*
+ * Upload a recording that is stored on this device, have the server verify
+ * it, transcribe it, and show the result. Used after Stop and by the
+ * "Local recordings" panel (recover / retry).
+ */
+async function processLocalRecording(recordingId) {
+    if (isRecording) {
+        setStatus("Stop the current recording first.");
+        return;
+    }
+
+    const record = await VidathaStore.getRecording(recordingId);
+
+    if (!record) {
+        setStatus("That recording is no longer stored on this device.");
+        return;
+    }
+
+    if (record.template && record.template !== activeTemplate()) {
+        const names = { meeting: "Meeting", doctor: "Doctor-Patient", interview: "Interview" };
+        setStatus(
+            "This recording was made with the " + (names[record.template] || record.template) +
+            " template. Select that template, then press the button again."
+        );
+        return;
+    }
+
+    sessionEpoch++;
+    const localEpoch = sessionEpoch;
+    clearReportReady();
+    clearReportSelection();
+    transcript = "";
+    resetTranscriptQa();
+    currentMeetingId = null;
+    currentMeetingDuration = null;
+    startNewSession();
+    updateGenerateButton();
+    resetTranscriptSearch();
+    transcriptEl.innerHTML = `<div class="placeholder">Uploading recording and preparing transcription...</div>`;
+    modelSlots.forEach(slot => resetSlot(slot, "recording"));
+
+    recordBtn.disabled = true;
+    uploadRecordingBtn.disabled = true;
+    connectionEl.textContent = "Uploading";
+
+    if (window.VidathaUpload) VidathaUpload.refreshPanel();
+
+    try {
+        const data = await VidathaUpload.runPipeline(recordingId, {
+            onStatus: function(message) {
+                if (localEpoch === sessionEpoch) setStatus(message);
+            }
+        });
+
+        if (localEpoch !== sessionEpoch) return;
+
+        log("Server verified the recording and transcription finished.");
+        renderUploadedRecordingResult(data);
+    } catch (error) {
+        if (localEpoch === sessionEpoch) {
+            setStatus(
+                (error.message || "Could not upload or transcribe this recording.") +
+                " Your audio is still saved on this device."
+            );
+            log("Recording pipeline error: " + (error.message || error));
+            transcriptEl.innerHTML =
+                `<div class="placeholder">Your recording is saved on this device. ` +
+                `Use "Local recordings" below to try again.</div>`;
+        }
+    } finally {
+        recordBtn.disabled = false;
+        uploadRecordingBtn.disabled = false;
+        connectionEl.textContent = "Ready";
+        if (window.VidathaUpload) VidathaUpload.refreshPanel();
+    }
+}
+
 async function uploadExistingRecording(file) {
 
     if (!file) return;
@@ -8494,44 +8828,7 @@ async function uploadExistingRecording(file) {
 
         if (uploadEpoch !== sessionEpoch) return;
 
-        transcript = (data.transcript || "").trim();
-        currentMeetingId = data.meeting_id || null;
-        currentMeetingDuration = Number(data.duration) || null;
-
-        if (data.template === "doctor") {
-            if (window.meetmindDoctor) {
-                window.meetmindDoctor.onTranscribed({ consultationId: data.consultation_id || null });
-            }
-            if (data.has_audio) recordingPlayer.show("consultation", data.consultation_id);
-        } else if (data.template === "interview") {
-            if (window.meetmindInterview) {
-                window.meetmindInterview.onTranscribed({ interviewId: data.interview_id || null });
-            }
-            if (data.has_audio) recordingPlayer.show("interview", data.interview_id);
-        } else if (data.has_audio) {
-            recordingPlayer.show("meeting", data.meeting_id);
-        }
-
-        renderTranscript(transcript);
-        resetTranscriptSearch();
-        setTranscriptQaAvailability(Boolean(transcript));
-        updateGenerateButton();
-
-        if (currentMeetingDuration !== null) {
-            const totalSeconds = Math.max(0, Math.floor(currentMeetingDuration));
-            const minutes = Math.floor(totalSeconds / 60).toString().padStart(2, "0");
-            const seconds = (totalSeconds % 60).toString().padStart(2, "0");
-            timerEl.textContent = `${minutes}:${seconds}`;
-        }
-
-        if (transcript) {
-            setStatus(transcriptReadyMessage(data.template));
-            log(`Upload transcription complete: ${transcript.length} transcript characters.`);
-            document.dispatchEvent(new CustomEvent("meetmind:results-changed", { detail: { meetingId: currentMeetingId } }));
-        } else {
-            setStatus("Transcription finished, but no speech was detected in this recording.");
-            log("Upload transcription finished with an empty transcript.");
-        }
+        renderUploadedRecordingResult(data);
     } catch (error) {
         if (uploadEpoch === sessionEpoch) {
             setStatus(error.message || "Could not upload or transcribe this recording.");
@@ -9159,3 +9456,71 @@ applyModelSelection();
 refreshReportBuilder();
 
 loadModelCatalog();
+
+/* ============================================================
+ * LOCAL AUDIO BACKUP: STARTUP
+ * ============================================================ */
+(function initLocalAudioStore() {
+    if (!window.VidathaStore) return;
+
+    VidathaStore.setErrorHandler(function(message) {
+        log(message);
+        if (isRecording) {
+            setStatus(
+                "Warning: local audio backup is not working (" + message +
+                "). Recording continues."
+            );
+        }
+    });
+
+    document.addEventListener("visibilitychange", function() {
+        if (document.visibilityState === "hidden") {
+            VidathaStore.flushNow();
+        }
+    });
+
+    window.addEventListener("pagehide", function() {
+        VidathaStore.flushNow();
+    });
+
+    if (window.VidathaUpload) {
+        VidathaUpload.configure({
+            log: log,
+            setStatus: setStatus,
+            process: processLocalRecording,
+            isBusy: function() {
+                return isRecording || recordBtn.disabled;
+            },
+            confirm: function(options) {
+                if (window.MeetMindDialog) {
+                    return window.MeetMindDialog.confirm(options);
+                }
+                return Promise.resolve(window.confirm(options.title + "\n\n" + options.message));
+            }
+        });
+    }
+
+    VidathaStore.init().then(function(pending) {
+        if (pending && pending.length) {
+            log(
+                pending.length + " local recording(s) are retained on this device " +
+                "(interrupted, or not yet confirmed by the backend)."
+            );
+
+            const needsAttention = pending.some(function(record) {
+                return record.status !== "verified";
+            });
+
+            if (needsAttention && !isRecording) {
+                setStatus(
+                    "An unfinished recording was found on this device. " +
+                    "See \"Local recordings\" below to recover it."
+                );
+            }
+        }
+
+        if (window.VidathaUpload) VidathaUpload.refreshPanel();
+    }).catch(function(error) {
+        log("Local audio store unavailable: " + (error.message || error));
+    });
+})();

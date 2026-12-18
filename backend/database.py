@@ -129,6 +129,7 @@ def init_db():
         _migrate_meetings_duration_column(conn)
         _create_meeting_results_table(conn)
         _create_meeting_audio_table(conn)
+        _create_recording_uploads_table(conn)
         _create_doctor_tables(conn)
 
 
@@ -277,6 +278,49 @@ def _create_meeting_audio_table(conn):
             {_AUDIO_COLUMNS}
         )
     """)
+
+
+def _create_recording_uploads_table(conn):
+    """
+    A complete recording, held from the moment the browser has uploaded it
+    and the server has verified it, until it has been transcribed.
+
+    meeting_audio / doctor_audio / interview_audio are keyed by their parent
+    row, and that row is only created from a transcript. A recording that is
+    safely uploaded but not yet transcribed therefore needs its own home.
+    `recording_id` is the ID the browser generated, so uploading the same
+    recording twice can never create a second row.
+
+    status: receiving -> verified -> processing -> transcribed | failed
+    Once the audio has been stored with its meeting / consultation /
+    interview, the bytes here are emptied (audio_cleared = 1) so nothing is
+    stored twice; the row stays so the browser can still ask about it.
+    """
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS recording_uploads (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            recording_id TEXT NOT NULL UNIQUE,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            template TEXT NOT NULL,
+            audio BLOB NOT NULL,
+            mime_type TEXT NOT NULL,
+            file_ext TEXT NOT NULL,
+            size_bytes INTEGER NOT NULL,
+            sha256 TEXT,
+            duration_seconds REAL,
+            status TEXT NOT NULL,
+            error TEXT,
+            parent_id INTEGER,
+            result_json TEXT,
+            audio_cleared INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+    """)
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_recording_uploads_user "
+        "ON recording_uploads(user_id, created_at DESC)"
+    )
 
 
 def _create_doctor_tables(conn):
@@ -931,3 +975,139 @@ def save_prescription(consultation_id, prescription, status="draft", model=None,
             [consultation_id, *columns.values(), now],
         )
     return get_prescription(consultation_id)
+
+
+# ============================================================
+# VERIFIED RECORDING UPLOADS (recording_uploads)
+# ============================================================
+
+_UPLOAD_COLUMNS = (
+    "recording_id, user_id, template, mime_type, file_ext, size_bytes, sha256, "
+    "duration_seconds, status, error, parent_id, audio_cleared, created_at, "
+    "updated_at, result_json, length(audio) AS stored_bytes"
+)
+
+
+def get_recording_upload(recording_id):
+    """Everything about an uploaded recording except its bytes, or None."""
+    with _connect() as conn:
+        row = conn.execute(
+            f"SELECT {_UPLOAD_COLUMNS} FROM recording_uploads WHERE recording_id = ?",
+            (recording_id,),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def save_recording_upload(
+    recording_id, user_id, template, source_path, size_bytes, sha256, duration_seconds
+):
+    """
+    Store the uploaded file at `source_path` and verify it. Returns
+    (row, created). `created` is False when this recording_id was already
+    stored (a retry, or two requests racing): the existing row is returned
+    and nothing is written twice.
+
+    The bytes are copied into the BLOB in 1 MB pieces, never held in memory
+    whole. The row is committed as "verified" only after the stored length
+    matches the expected size; any failure rolls the whole thing back.
+    """
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        with _connect() as conn:
+            cursor = conn.execute(
+                "INSERT INTO recording_uploads (recording_id, user_id, template, audio, "
+                "mime_type, file_ext, size_bytes, sha256, duration_seconds, status, "
+                "created_at, updated_at) "
+                "VALUES (?, ?, ?, zeroblob(?), 'audio/wav', 'wav', ?, ?, ?, 'receiving', ?, ?)",
+                (
+                    recording_id, user_id, template, size_bytes,
+                    size_bytes, sha256, duration_seconds, now, now,
+                ),
+            )
+            row_id = cursor.lastrowid
+            with conn.blobopen("recording_uploads", "audio", row_id) as blob:
+                with open(source_path, "rb") as source:
+                    while True:
+                        piece = source.read(1024 * 1024)
+                        if not piece:
+                            break
+                        blob.write(piece)
+            stored = conn.execute(
+                "SELECT length(audio) FROM recording_uploads WHERE id = ?", (row_id,)
+            ).fetchone()[0]
+            if stored != size_bytes:
+                raise RuntimeError(
+                    f"Stored size {stored} does not match expected size {size_bytes}."
+                )
+            conn.execute(
+                "UPDATE recording_uploads SET status = 'verified', updated_at = ? WHERE id = ?",
+                (datetime.now(timezone.utc).isoformat(), row_id),
+            )
+    except sqlite3.IntegrityError:
+        existing = get_recording_upload(recording_id)
+        if existing is None:
+            raise
+        return existing, False
+    return get_recording_upload(recording_id), True
+
+
+def claim_recording_upload(recording_id, user_id, stale_minutes=30):
+    """
+    Atomically move a recording to "processing" so two requests can never
+    transcribe it at once. Allowed from verified or failed, or from a
+    "processing" that has not been touched for `stale_minutes` (the server
+    died mid-transcription). Returns True if this caller now owns it.
+    """
+    stale_before = (
+        datetime.now(timezone.utc) - timedelta(minutes=stale_minutes)
+    ).isoformat()
+    with _connect() as conn:
+        cursor = conn.execute(
+            "UPDATE recording_uploads SET status = 'processing', error = NULL, updated_at = ? "
+            "WHERE recording_id = ? AND user_id = ? AND audio_cleared = 0 AND ("
+            "status IN ('verified', 'failed') OR (status = 'processing' AND updated_at < ?))",
+            (datetime.now(timezone.utc).isoformat(), recording_id, user_id, stale_before),
+        )
+        return cursor.rowcount == 1
+
+
+def export_recording_upload(recording_id, destination, chunk_size=1024 * 1024):
+    """Write a stored recording to `destination` in pieces. Returns its size."""
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT id, size_bytes, audio_cleared FROM recording_uploads WHERE recording_id = ?",
+            (recording_id,),
+        ).fetchone()
+        if row is None or row["audio_cleared"]:
+            raise FileNotFoundError("No stored audio for this recording.")
+        written = 0
+        with conn.blobopen("recording_uploads", "audio", row["id"], readonly=True) as blob:
+            with open(destination, "wb") as out:
+                while True:
+                    piece = blob.read(chunk_size)
+                    if not piece:
+                        break
+                    out.write(piece)
+                    written += len(piece)
+        if written != row["size_bytes"]:
+            raise RuntimeError("Stored audio is shorter than expected.")
+        return written
+
+
+def finish_recording_upload(
+    recording_id, status, *, error=None, parent_id=None, result_json=None, clear_audio=False
+):
+    """
+    Record the outcome of processing. `clear_audio` empties the staging BLOB
+    once the recording lives with its meeting / consultation / interview.
+    """
+    audio_sql = ", audio = zeroblob(0), audio_cleared = 1" if clear_audio else ""
+    with _connect() as conn:
+        conn.execute(
+            "UPDATE recording_uploads SET status = ?, error = ?, parent_id = ?, "
+            f"result_json = ?, updated_at = ?{audio_sql} WHERE recording_id = ?",
+            (
+                status, error, parent_id, result_json,
+                datetime.now(timezone.utc).isoformat(), recording_id,
+            ),
+        )

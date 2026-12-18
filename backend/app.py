@@ -122,6 +122,8 @@ import auth
 
 import audio_storage
 
+import recording_uploads
+
 import interview_database as interview_db
 
 # Interview template: its own tables (interview_database.py), routes
@@ -2411,6 +2413,29 @@ async def upload_recording(
                     normalized_path,
 
                 )
+
+# ============================================================
+# VERIFIED RECORDING UPLOAD (browser IndexedDB -> backend)
+# ============================================================
+# POST /api/recordings/{id}/upload   store + verify the complete recording
+# GET  /api/recordings/{id}/status   did the upload arrive?
+# POST /api/recordings/{id}/process  transcribe it, then file it with its
+#                                    meeting / consultation / interview
+# The older /ws/meeting and /api/meeting/upload-recording routes above are
+# unchanged. See recording_uploads.py.
+app.include_router(
+    recording_uploads.build_router(
+        db=db,
+        require_user=auth.require_user,
+        recordings_dir=RECORDINGS_DIR,
+        run_asr=transcribe_audio,
+        store_recording=_store_recording,
+        template_of=_template_of,
+        model_name=MODEL_NAME,
+        sample_rate=SAMPLE_RATE,
+    )
+)
+
 
 # ============================================================
 # DOCTOR PRESCRIPTION DRAFT
